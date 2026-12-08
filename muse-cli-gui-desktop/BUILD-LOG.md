@@ -1443,6 +1443,19 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **16 assets**: `MuseCodeIcon_3.5.5_universal.dmg`, `MuseCodeIcon_3.5.5_universal-macos.zip`, `MuseCodeIcon_universal.app.tar.gz` (+`.sig`), `MuseCodeIcon_3.5.5_x64-setup.exe` (+`.sig`) and its portable zip, AppImage/deb/rpm (+`.sig`s) with the Linux portable zip, plus `latest.json` and `SHA256SUMS`.
 - **Checked after publishing:** `latest.json` reports `version: 3.5.5` with all ten platform keys, every entry signed; the downloaded `MuseCodeIcon_3.5.5_x64-setup.exe` hashes to `21f0c6cc…a0f6a0ad`, exactly what `SHA256SUMS` carries; the release body opens with "What's new in 3.5.5"; the release is marked Latest.
 
+## Windows symlink fallback in the file viewer tests
+
+- **Root cause:** the `file viewer` suite's `project()` helper made a symlink to a file outside the project to prove the server refuses escapes. Windows without Developer Mode or admin rights cannot create symlinks, so Node throws `EPERM` and all 11 subtests failed on Windows (they passed on Linux CI).
+- **Fix (test-only, no app source):** where the symlink is refused with `EPERM`/`EACCES`, the helper falls back to a directory **junction** to the outside folder, and the escape path becomes `escape/secret.txt`. Junctions need no privilege and resolve identically under `realpath`, which is what `resolveInRoot` checks, so the refusal is proven the same way on every platform. The folder-listing assertion no longer assumes the link sorts as a file.
+- **Verified:** server suite on Windows now **329 pass, 0 fail, 1 skipped** — the first fully green run on Windows.
+- **Version:** 3.5.6 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README download links and roadmap moved on.
+- **Unreleased.**
+
+## v3.5.6 — the server suite passes on Windows
+
+- **Ships:** the junction fallback, so the server tests are green on Windows too.
+- **Version:** 3.5.6 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README download links and roadmap moved on.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

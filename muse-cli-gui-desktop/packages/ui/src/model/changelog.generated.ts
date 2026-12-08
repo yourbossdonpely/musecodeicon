@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "3.5.6",
+    "body": "### Fixed\n\n- **The server suite passes on Windows.** The file viewer tests made a symlink to prove a link out of the project is refused; Windows without Developer Mode or admin rights cannot create symlinks (EPERM), which failed 11 subtests. Where a symlink is refused, the tests now link a directory with a junction instead, which needs no privilege and resolves the same way, so the escape check is proven on every platform."
+  },
+  {
     "version": "3.5.5",
     "body": "### New\n\n- **Muse Ember 1.1 and Muse Spark 1.1 in the model picker.** Ember 1.1, Meta's newer efficiency model, and the original Spark 1.1 join the list beside Wonder, Ember 1.0 and Spark 1.2/1.3, so the picker matches what Meta serves. Every row now explains what its model is for: Spark rows from Muse's catalog carry Meta's one-liner, and the Wonder, Ember, SAM, Voice Transcribe and Image rows spell out their jobs. Ember 1.1 is free through December 15, then $0.07 per million input tokens."
   },

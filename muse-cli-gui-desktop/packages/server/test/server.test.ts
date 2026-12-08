@@ -2248,22 +2248,36 @@ describe("file viewer", () => {
     await writeFile(join(root, "blob.bin"), Buffer.from([1, 0, 2, 0]));
     await writeFile(join(root, "node_modules", "pkg", "guide.md"), "vendored");
     await writeFile(join(outside, "secret.txt"), "secret");
-    await symlink(join(outside, "secret.txt"), join(root, "escape.txt"));
+    // An escape out of the project through a link: a symlink where the platform allows one, and, where it
+    // does not (Windows without Developer Mode or admin rights), a directory junction, which needs no
+    // privilege and resolves the same way under realpath, so the check below is proven either way.
+    let escape = "escape.txt";
+    try {
+      await symlink(join(outside, "secret.txt"), join(root, "escape.txt"));
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EACCES") {
+        throw error;
+      }
+      await symlink(outside, join(root, "escape"), "junction");
+      escape = "escape/secret.txt";
+    }
     const connection = new FakeConnection();
     const { base } = await start(connection, { platform: process.platform });
     const added = await send(base, "/api/projects", { cwd: root });
     const cwd = added.json.project.cwd as string;
     const q = (path: string) => `cwd=${encodeURIComponent(cwd)}&path=${encodeURIComponent(path)}`;
-    return { base, root, cwd, q };
+    return { base, root, cwd, q, escape };
   }
 
   it("lists folders first and reads text, markdown and media descriptions", async () => {
     const { base, root, q } = await project();
     const listing = await get(base, `/api/files/list?${q("")}`);
-    assert.deepEqual(
-      listing.entries.map((e: { name: string; kind: string }) => `${e.kind}:${e.name}`).slice(0, 2),
-      ["dir:docs", "dir:node_modules"],
-    );
+    // Folders first. The escape link is a file where symlinks work and a directory (junction)
+    // where they do not, so only the two real folders are named here.
+    assert.equal(listing.entries[0].kind, "dir");
+    assert.ok(listing.entries.some((e: { name: string; kind: string }) => e.kind === "dir" && e.name === "docs"));
+    assert.ok(listing.entries.some((e: { name: string; kind: string }) => e.kind === "dir" && e.name === "node_modules"));
     assert.ok(listing.entries.some((e: { name: string }) => e.name === "README.md"));
     const nested = await get(base, `/api/files/list?${q("docs")}`);
     assert.deepEqual(nested.entries.map((e: { path: string }) => e.path), ["docs/guide.md", "docs/page.html"]);
@@ -2281,10 +2295,10 @@ describe("file viewer", () => {
   });
 
   it("refuses paths outside the project, through .. or a symlink, and unknown projects", async () => {
-    const { base, q, cwd } = await project();
+    const { base, q, cwd, escape } = await project();
     assert.equal((await fetch(`${base}/api/files/read?${q("../../etc/passwd")}`)).status, 403);
-    assert.equal((await fetch(`${base}/api/files/read?${q("escape.txt")}`)).status, 403, "a symlink out of the project is refused");
-    assert.equal((await fetch(`${base}/api/files/raw?${q("escape.txt")}`)).status, 403);
+    assert.equal((await fetch(`${base}/api/files/read?${q(escape)}`)).status, 403, "a symlink out of the project is refused");
+    assert.equal((await fetch(`${base}/api/files/raw?${q(escape)}`)).status, 403);
     assert.equal((await fetch(`${base}/api/files/read?${q("/etc/passwd")}`)).status, 404, "an absolute path elsewhere resolves inside the project, where it is not");
     assert.equal((await fetch(`${base}/api/files/list?cwd=${encodeURIComponent("/etc")}&path=`)).status, 404);
     const write = await fetch(`${base}/api/files/write`, {
@@ -2434,9 +2448,9 @@ describe("file viewer", () => {
     });
 
     it("refuses paths outside the project and malformed bodies", async () => {
-      const { base, cwd } = await project();
+      const { base, cwd, escape } = await project();
       assert.equal((await revert(base, cwd, "../../etc/passwd", [{ before: "a", after: "b" }])).status, 403);
-      assert.equal((await revert(base, cwd, "escape.txt", [{ before: "a", after: "b" }])).status, 403);
+      assert.equal((await revert(base, cwd, escape, [{ before: "a", after: "b" }])).status, 403);
       assert.equal((await revert(base, cwd, "README.md", "nope")).status, 400);
       assert.equal((await revert(base, cwd, "README.md", [{ before: 1, after: "b" }])).status, 400);
     });
