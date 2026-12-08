@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "3.5.5",
+    "body": "### New\n\n- **Muse Ember 1.1 and Muse Spark 1.1 in the model picker.** Ember 1.1, Meta's newer efficiency model, and the original Spark 1.1 join the list beside Wonder, Ember 1.0 and Spark 1.2/1.3, so the picker matches what Meta serves. Every row now explains what its model is for: Spark rows from Muse's catalog carry Meta's one-liner, and the Wonder, Ember, SAM, Voice Transcribe and Image rows spell out their jobs. Ember 1.1 is free through December 15, then $0.07 per million input tokens."
+  },
+  {
     "version": "3.5.4",
     "body": "### New\n\n- **Threads open instantly.** Conversations are cached to disk as they load, so opening one paints immediately and syncs behind the render instead of awaiting a cold host, resume, and history pages. Boot warms your last project's host, idle hosts sleep after 15 minutes, and opening a thread shows a loading indicator while it works.\n- **/figma harness.** `/figma <link> [request]` attaches a Figma design, file, prototype or board to your turn with its title and author, no token needed."
   },

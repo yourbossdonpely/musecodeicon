@@ -21,6 +21,10 @@ const PRICES: Record<string, TokenPrice> = {
   "muse-spark-1.2-contributor": { input: 0.1, output: 0.2, cached: 0.002, currency: USD },
   "muse-spark-1.3-contributor": { input: 0.1, output: 0.2, cached: 0.002, currency: USD },
   "muse-wonder-1.0": { input: 4, output: 20, cached: 0.2, currency: USD },
+  // Ember 1.1 is free through Dec 15, 2026; these are the rates after that. Ember 1.0's long-context
+  // rates (over 200K input) are higher, so its price here is the up-to-200K rate.
+  "muse-ember-1.1": { input: 0.07, output: 0.35, cached: 0.002, currency: USD },
+  "muse-ember-1.0": { input: 0.1, output: 0.5, cached: 0.004, currency: USD },
 };
 
 /** The published price for a model id, or null when none is known. Unknown minor versions fall back by family. */

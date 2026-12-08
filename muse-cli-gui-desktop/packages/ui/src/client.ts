@@ -429,7 +429,9 @@ export function parseModelList(value: unknown): ModelOption[] {
     if (!modelId) {
       continue;
     }
-    const description = typeof r["description"] === "string" ? r["description"] : null;
+    const catalogDescription = typeof r["description"] === "string" ? r["description"] : null;
+    // Muse's catalog rows carry no description of their own, so a Spark row gets Meta's one-liner.
+    const description = catalogDescription ?? (/^muse-spark-/i.test(modelId) ? SPARK_NOTE : null);
     options.push({
       modelId,
       displayLabel: typeof r["displayLabel"] === "string" && r["displayLabel"] ? r["displayLabel"] : modelId,
@@ -440,16 +442,19 @@ export function parseModelList(value: unknown): ModelOption[] {
       outputLimit: typeof r["outputLimit"] === "number" ? r["outputLimit"] : null,
       // Muse's catalog carries no prices today, so the published table stands in when it lists none.
       cost: parseCost(r["cost"]) ?? listedPrice(modelId),
-      contributor: /contributor/i.test(modelId) || /product improvement/i.test(description ?? ""),
+      contributor: /contributor/i.test(modelId) || /product improvement/i.test(catalogDescription ?? ""),
     });
   }
   return withUnlistedModels(options);
 }
 
 const CONTRIBUTOR_NOTE = "Your content, including inter-session messages, may be used for product improvement.";
-const FULL_NOTE = "Muse Code subscription: Power Usage and Maximum Usage plans.";
-const WONDER_NOTE = "Frontier reasoning model for complex agentic tasks.";
-const EMBER_NOTE = "Low-cost everyday model.";
+const FULL_NOTE = "Our most advanced model, for critical workflows. Muse Code subscription: Power Usage and Maximum Usage plans.";
+const WONDER_NOTE = "Most capable model: complex software engineering and long-horizon agentic work, planning and delegating across many steps.";
+const SPARK_NOTE = "Agentic coding at scale: multi-step tool loops, software engineering and long-context reasoning.";
+const SPARK_11_NOTE = "Original Spark version: agentic coding at scale, multi-step tool loops and long-context reasoning.";
+const EMBER_11_NOTE = "Newer Ember: stronger multi-step tool workflows and richer visual and 3D code outputs. Free through Dec 15.";
+const EMBER_NOTE = "Efficient model for high-volume repeated work: sub-agent tasks, tool calls and routing, at the lowest price.";
 const SAM_NOTE = "Segments objects in images and video; answers boxes and masks.";
 const VOICE_NOTE = "Turns speech into text, live or from a recording.";
 const IMAGE_NOTE = "Generates and edits images from a text prompt.";
@@ -469,18 +474,21 @@ export function knownContextLimit(modelId: string): number | null {
  * Models Meta serves that Muse's catalog does not list yet. Muse Wonder (12 Oct 2026) answers on the Meta API and
  * runs through `muse serve` when a session picks it, but `model/list` on Muse 1.4.6 still returns only Spark rows.
  * The Wonder ids were checked against the live API. Muse Wonder Full's id is the one Meta's model page prints;
- * Muse itself refuses it on plans without it. Ember, SAM, Voice Transcribe and Image are Meta's other served
- * models; the last three answer media rather than chat, so they carry no context window. A catalog row with the
+ * Muse itself refuses it on plans without it. Ember 1.1 (7 Dec 2026, free through Dec 15) and Spark 1.1 are the
+ * newest and oldest versions Muse's catalog does not list; SAM, Voice Transcribe and Image are Meta's other served
+ * models. The last three answer media rather than chat, so they carry no context window. A catalog row with the
  * same id always wins, so these drop out on their own once Muse lists them.
  */
 const UNLISTED_MODELS: { modelId: string; description: string | null }[] = [
   { modelId: "muse-wonder-1.0", description: WONDER_NOTE },
   { modelId: "muse-wonder-1.0-contributor", description: CONTRIBUTOR_NOTE },
   { modelId: "muse-wonder-full-1.0", description: FULL_NOTE },
+  { modelId: "muse-ember-1.1", description: EMBER_11_NOTE },
   { modelId: "muse-ember-1.0", description: EMBER_NOTE },
   { modelId: "sam-3.1", description: SAM_NOTE },
   { modelId: "muse-voice-transcribe-1.0", description: VOICE_NOTE },
   { modelId: "muse-image-1.0", description: IMAGE_NOTE },
+  { modelId: "muse-spark-1.1", description: SPARK_11_NOTE },
 ];
 
 /** Put the unlisted Meta models first, but only when the catalog is Meta's own (it lists Muse Spark). */

@@ -341,7 +341,7 @@ describe("approvals and models", () => {
 
   it("parses the real model catalog and flags contributor tiers", () => {
     const models = parseModelList(modelList);
-    assert.equal(models.length, 11);
+    assert.equal(models.length, 13);
     const contributor = models.find((m) => m.modelId === "muse-spark-1.3-contributor");
     assert.equal(contributor?.contributor, true);
     assert.equal(contributor?.isDefault, true);
@@ -369,10 +369,12 @@ describe("approvals and models", () => {
     assert.deepEqual(listed.map((m) => m.modelId), [
       "muse-wonder-1.0-contributor",
       "muse-wonder-full-1.0",
+      "muse-ember-1.1",
       "muse-ember-1.0",
       "sam-3.1",
       "muse-voice-transcribe-1.0",
       "muse-image-1.0",
+      "muse-spark-1.1",
       "muse-spark-1.3",
       "muse-wonder-1.0",
     ]);
@@ -384,6 +386,7 @@ describe("approvals and models", () => {
   it("lists every Meta model, with a context window where one exists", () => {
     const models = parseModelList(modelList);
     for (const id of [
+      "muse-ember-1.1",
       "muse-ember-1.0",
       "muse-wonder-1.0",
       "sam-3.1",
@@ -393,10 +396,15 @@ describe("approvals and models", () => {
       "muse-spark-1.3-contributor",
       "muse-spark-1.2",
       "muse-spark-1.2-contributor",
+      "muse-spark-1.1",
     ]) {
       assert.ok(models.some((m) => m.modelId === id), id);
     }
-    // muse-spark-1.1 comes from the live catalog; the fixture only holds 1.2 and 1.3.
+    // muse-ember-1.1 and muse-spark-1.1 are Meta's versions Muse's catalog does not list yet,
+    // so the picker adds them itself; the fixture only holds Spark 1.2 and 1.3 from the catalog.
+    assert.equal(models.find((m) => m.modelId === "muse-ember-1.1")?.contextLimit, 1_048_576);
+    assert.equal(models.find((m) => m.modelId === "muse-spark-1.1")?.contextLimit, 1_048_576);
+    assert.match(models.find((m) => m.modelId === "muse-spark-1.3")?.description ?? "", /Agentic coding at scale/, "catalog Spark rows get Meta's one-liner");
     assert.equal(models.find((m) => m.modelId === "muse-ember-1.0")?.contextLimit, 1_048_576);
     assert.equal(models.find((m) => m.modelId === "muse-wonder-full-1.0")?.contextLimit, 1_048_576);
     assert.equal(models.find((m) => m.modelId === "sam-3.1")?.contextLimit, null);

@@ -1425,6 +1425,18 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   exactly what `SHA256SUMS` carries; the signature is the author's cert (self-signed root,
   as documented); the release body opens with "What's new in 3.5.4" and the notes above.
 
+## Muse Ember 1.1 and Muse Spark 1.1 join the picker
+
+- **Shipped models:** `muse-ember-1.1` (launched 7 Dec 2026, free through Dec 15, then $0.07/$0.35 per M, 1M context) and `muse-spark-1.1` (the original Spark, Standard mode only) added to the picker's unlisted-models list in `client.ts`, so the picker matches Meta's model page. Muse Spark Open and Muse Glimmer are open-weight only — they run on your own hardware, not through `muse serve` — so they are not picker entries.
+- **Explanations:** every picker row now names what its model is for. Catalog Spark rows (whose `description` is null) fall back to Meta's one-liner; Wonder, Ember, SAM, Voice Transcribe, Image and Wonder Full rows got fuller explanations from Meta's model docs. Prices added for both Ember versions.
+- **Version:** 3.5.5 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README download links and roadmap moved on.
+- **Unreleased.**
+
+## v3.5.5 — Muse Ember 1.1 and Muse Spark 1.1 in the picker
+
+- **Ships:** Ember 1.1 and Spark 1.1 in the model picker with explanations on every model row.
+- **Version:** 3.5.5 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README download links and roadmap moved on.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

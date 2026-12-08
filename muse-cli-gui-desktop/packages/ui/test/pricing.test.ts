@@ -21,6 +21,11 @@ describe("pricing", () => {
     assert.equal(listedPrice("muse-wonder-full-9.9"), null);
   });
 
+  it("prices both Ember versions, 1.1 at the newer lower rate", () => {
+    assert.deepEqual(listedPrice("muse-ember-1.1"), { input: 0.07, output: 0.35, cached: 0.002, currency: "USD" });
+    assert.deepEqual(listedPrice("muse-ember-1.0"), { input: 0.1, output: 0.5, cached: 0.004, currency: "USD" });
+  });
+
   it("counts cached prompt tokens at the cached rate", () => {
     const price = listedPrice("muse-spark-1.3");
     assert.ok(price);

@@ -1,7 +1,7 @@
 {
   "name": "@musecodeicon/web",
   "private": true,
-  "version": "3.5.4",
+  "version": "3.5.5",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "description": "MuseCodeIcon web app: shared UI wired to the local server over REST and SSE",
