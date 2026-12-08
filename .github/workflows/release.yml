@@ -134,6 +134,8 @@ jobs:
           gh release upload "$env:GITHUB_REF_NAME" $zip --clobber
 
   desktop-macos:
+    # The universal build compiles two architectures; a hung step should not burn the 6-hour default.
+    timeout-minutes: 60
     permissions:
       contents: write
     # After Windows, not beside it: all three jobs publish into the same release.
@@ -182,7 +184,8 @@ jobs:
       # regression fails the run instead of shipping a half-universal release.
       - name: Verify the Intel half of the universal build
         shell: bash
-        timeout-minutes: 15
+        # Rosetta install plus lipo checks; 15 minutes cancelled this step on two releases.
+        timeout-minutes: 30
         run: |
           set -euo pipefail
           app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"

@@ -1456,6 +1456,12 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Ships:** the junction fallback, so the server tests are green on Windows too.
 - **Version:** 3.5.6 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README download links and roadmap moved on.
 
+### v3.5.6 shipped
+
+- **Tag `v3.5.6`**, run `48141208191`: guard, desktop-windows, desktop-linux, notes and checksums green. The desktop-macos job was cancelled on its first attempt again (same runner-side pattern as 3.5.5) and went green on a failed-jobs rerun. Root cause found afterwards: the "Verify the Intel half" step's `timeout-minutes: 15` — Rosetta install plus lipo checks can exceed it, and a step timeout reads as `cancelled`, not `failure`. Raised to 30 minutes and added a 60-minute job-level timeout for desktop-macos (separate commit, not part of this tag).
+- **16 assets**: `MuseCodeIcon_3.5.6_universal.dmg`, `MuseCodeIcon_3.5.6_universal-macos.zip`, `MuseCodeIcon_universal.app.tar.gz` (+`.sig`), `MuseCodeIcon_3.5.6_x64-setup.exe` (+`.sig`) and its portable zip, AppImage/deb/rpm (+`.sig`s) with the Linux portable zip, plus `latest.json` and `SHA256SUMS`.
+- **Checked after publishing:** `latest.json` reports `version: 3.5.6` with all ten platform keys, every entry signed; the downloaded `MuseCodeIcon_3.5.6_x64-setup.exe` hashes to `e7b3d612…1c947`, exactly what `SHA256SUMS` carries; the release body opens with "What's new in 3.5.6"; the release is marked Latest.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or
