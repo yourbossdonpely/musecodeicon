@@ -2243,6 +2243,18 @@ describe("MuseCodeIconController", () => {
     stop();
   });
 
+  it("reopens a closed plan panel when the plan updates", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    controller.setCardHidden("plan:s1", true);
+    controller.setCardHidden("goal:s1", true);
+    client.handler?.({ type: "msp", sessionId: "s1", method: "item/delta", params: {}, at: Date.now() });
+    assert.deepEqual(controller.store.get().prefs.hiddenCards, ["plan:s1", "goal:s1"]);
+    client.handler?.({ type: "msp", sessionId: "s1", method: "session/todoListChanged", params: {}, at: Date.now() });
+    assert.deepEqual(controller.store.get().prefs.hiddenCards, ["goal:s1"]);
+    stop();
+  });
+
   it("remembers which dock cards a thread had folded away", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);

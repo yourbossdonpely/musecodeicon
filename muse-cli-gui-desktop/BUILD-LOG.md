@@ -1480,6 +1480,15 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README
   download links and roadmap moved on.
 
+## Plan panel reopens itself on plan updates
+
+- **Reported:** a closed plan panel stayed closed when the plan changed; the user had to
+  click the restore icon to see the new plan.
+- **Fixed:** every `session/todoListChanged` event drops that thread's `plan:` key from the
+  hidden cards, so the fresh plan paints on its own. Other event types and other cards
+  (goal, background tasks) are untouched, and a merely collapsed panel keeps its state.
+- **Unreleased.**
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

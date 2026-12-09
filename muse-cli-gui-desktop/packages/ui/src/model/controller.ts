@@ -1243,6 +1243,13 @@ export class MuseCodeIconController {
   }
 
   private queueEvent(sessionId: string, event: ViewEvent): void {
+    // A fresh plan reopens its panel: closing it hid what was there, not what comes next.
+    if (event.method === "session/todoListChanged") {
+      const key = `plan:${sessionId}`;
+      if (this.state.prefs.hiddenCards.includes(key)) {
+        this.setCardHidden(key, false);
+      }
+    }
     const buffer = this.loading.get(sessionId);
     if (buffer) {
       buffer.push(event);
