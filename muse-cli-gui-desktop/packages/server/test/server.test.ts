@@ -3946,3 +3946,37 @@ describe("figma metadata", () => {
     assert.deepEqual(bare.json, { title: null, author: null, url: design });
   });
 });
+
+describe("host recovery", () => {
+  it("emits recovered when a spawn succeeds after a failure, and only then", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1" } });
+    let calls = 0;
+    const { base } = await start(connection, {
+      hostFactory: (target) => {
+        calls += 1;
+        if (calls === 1) {
+          return { ...fakeFactory(connection)(target), start: async () => { throw new Error("write EPIPE"); } };
+        }
+        return fakeFactory(connection)(target);
+      },
+    });
+    const stream = await collectEvents(base);
+    const bad = await send(base, "/api/sessions", { cwd: "/work/nope" });
+    assert.equal(bad.status, 409);
+    await waitFor(
+      () => stream.events.some((e) => e.type === "host" && e.state === "failed"),
+      "failed event",
+    );
+    const ok = await send(base, "/api/sessions", { cwd: "/work/proj" });
+    assert.equal(ok.status, 200);
+    await waitFor(
+      () => stream.events.some((e) => e.type === "host" && e.state === "recovered"),
+      "recovered event",
+    );
+    const third = await send(base, "/api/sessions", { cwd: "/work/other" });
+    assert.equal(third.status, 200);
+    assert.equal(stream.events.filter((e) => e.type === "host" && e.state === "recovered").length, 1, "no recovered spam");
+    await stream.stop();
+  });
+});

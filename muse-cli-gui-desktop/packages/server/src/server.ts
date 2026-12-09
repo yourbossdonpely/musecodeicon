@@ -4511,7 +4511,13 @@ export class MuseCodeIconServer {
       }
       throw new HttpError(502, `Could not start Muse: ${this.lastHostError}`);
     }
+    // A success after any failure clears the banner: without this, one transient spawn hiccup
+    // (a boot storm, a deleted folder) leaves "Muse needs attention" on forever.
+    const wasDown = this.lastHostError !== null;
     this.lastHostError = null;
+    if (wasDown) {
+      this.emit("musecodeicon", { type: "host", key, state: "recovered", message: "Muse is reachable again." });
+    }
     this.fingerprints.set(key, started?.fingerprintWarning ?? null);
     const manager = new SessionManager(handle.connection);
     manager.onNotification((notification) => this.forward(key, notification));

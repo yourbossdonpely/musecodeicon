@@ -4477,3 +4477,18 @@ describe("manual update checks", () => {
     stop();
   });
 });
+
+describe("host banner", () => {
+  it("latches on host failure and clears on recovery, without toasting the recovery", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    assert.equal(controller.store.get().hostError, null);
+    client.handler?.({ type: "host", key: "k", state: "failed", message: "write EPIPE" });
+    assert.equal(controller.store.get().hostError, "write EPIPE");
+    const toasts = controller.store.get().toasts.length;
+    client.handler?.({ type: "host", key: "k", state: "recovered", message: "Muse is reachable again." });
+    assert.equal(controller.store.get().hostError, null);
+    assert.equal(controller.store.get().toasts.length, toasts, "recovery clears silently");
+    stop();
+  });
+});

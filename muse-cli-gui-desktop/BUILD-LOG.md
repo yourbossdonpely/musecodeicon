@@ -1462,6 +1462,17 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **16 assets**: `MuseCodeIcon_3.5.6_universal.dmg`, `MuseCodeIcon_3.5.6_universal-macos.zip`, `MuseCodeIcon_universal.app.tar.gz` (+`.sig`), `MuseCodeIcon_3.5.6_x64-setup.exe` (+`.sig`) and its portable zip, AppImage/deb/rpm (+`.sig`s) with the Linux portable zip, plus `latest.json` and `SHA256SUMS`.
 - **Checked after publishing:** `latest.json` reports `version: 3.5.6` with all ten platform keys, every entry signed; the downloaded `MuseCodeIcon_3.5.6_x64-setup.exe` hashes to `e7b3d612…1c947`, exactly what `SHA256SUMS` carries; the release body opens with "What's new in 3.5.6"; the release is marked Latest.
 
+## Host banner recovers instead of sticking
+
+- **Reported:** after updating, the app showed "Muse needs attention" with EPIPE errors and
+  looked totally disconnected. Live probes of the running app found it healthy (5 hosts up,
+  spawns/sessions/resumes all working, 4MB resume in 0.2s): the episode was transient, but
+  the banner latches on any host failure and only ever cleared on a settings restart — so
+  one boot-storm hiccup or dead-folder touch left the app looking broken forever.
+- **Fixed:** a spawn that succeeds after any failure emits a `recovered` host event, and the
+  UI clears the banner silently on it (no toast, so a flapping host cannot toast-storm).
+- **Unreleased.**
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

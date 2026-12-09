@@ -1227,6 +1227,9 @@ export class MuseCodeIconController {
         if (event.state === "failed" || event.state === "exited") {
           this.update((s) => ({ ...s, hostError: event.message }));
           this.toast("error", event.state === "failed" ? "Muse could not start" : "Muse stopped unexpectedly", event.message);
+        } else if (event.state === "recovered") {
+          // Silent: the banner disappearing is the feedback, and a flapping host must not toast-storm.
+          this.update((s) => ({ ...s, hostError: null }));
         } else if (event.state === "restarted") {
           this.update((s) => ({ ...s, hostError: null }));
           this.toast("info", "Muse hosts restarted", event.message);
