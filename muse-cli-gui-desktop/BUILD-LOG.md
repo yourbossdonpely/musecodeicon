@@ -1489,6 +1489,13 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   (goal, background tasks) are untouched, and a merely collapsed panel keeps its state.
 - **Unreleased.**
 
+## v3.5.8 — fresh plans reopen their panel
+
+- **Ships:** the plan-panel auto-reveal above.
+- **Version:** 3.5.8 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the
+  app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README
+  download links and roadmap moved on.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

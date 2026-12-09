@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "3.5.8",
+    "body": "### Fixed\n\n- **A fresh plan reopens its panel.** Closing the plan card hid what was there, not what comes next: now every plan update brings the panel back on its own, so the new plan shows without clicking the restore icon."
+  },
+  {
     "version": "3.5.7",
     "body": "### Fixed\n\n- **The \"Muse needs attention\" banner clears itself.** A host hiccup used to leave it on forever, even after everything recovered; now the first successful start after a failure clears it silently."
   },
