@@ -1473,6 +1473,13 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   UI clears the banner silently on it (no toast, so a flapping host cannot toast-storm).
 - **Unreleased.**
 
+## v3.5.7 — the Muse banner clears itself
+
+- **Ships:** the host-recovery signal above.
+- **Version:** 3.5.7 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the
+  app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README
+  download links and roadmap moved on.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

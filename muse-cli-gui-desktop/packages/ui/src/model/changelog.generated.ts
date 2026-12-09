@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "3.5.7",
+    "body": "### Fixed\n\n- **The \"Muse needs attention\" banner clears itself.** A host hiccup used to leave it on forever, even after everything recovered; now the first successful start after a failure clears it silently."
+  },
+  {
     "version": "3.5.6",
     "body": "### Fixed\n\n- **The server suite passes on Windows.** The file viewer tests made a symlink to prove a link out of the project is refused; Windows without Developer Mode or admin rights cannot create symlinks (EPERM), which failed 11 subtests. Where a symlink is refused, the tests now link a directory with a junction instead, which needs no privilege and resolves the same way, so the escape check is proven on every platform."
   },

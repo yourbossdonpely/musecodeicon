@@ -90,7 +90,7 @@ For UI changes, check light and dark themes and a narrow window, and add a scree
 - One change per PR, linked to an issue where there is one, with tests where the change has logic in it.
 - Commit subjects are short and plain, and say what changed: `Keep focus in the sidebar after renaming a project`. Add a body only when the "why" isn't obvious.
 - Typo-only PRs, and generated changes the author clearly did not run or read, are closed. Using AI tools is fine; understanding and testing what you submit is on you.
-- Releases are cut from `v*` tags; the newest is `v3.5.6`. Merged contributors are named by handle in the release notes.
+- Releases are cut from `v*` tags; the newest is `v3.5.7`. Merged contributors are named by handle in the release notes.
 
 ## Ground rules
 
