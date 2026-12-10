@@ -1651,6 +1651,30 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   roadmap line, TinyFish disclosure and docs inventory; CONTRIBUTING's suite
   counts and desktop pin rule are current.
 
+### v4.1.0 shipped
+
+- **Commit `6a8d077`** ("Release 4.1.0: native browser pane and TinyFish web
+  research", 39 files), **tag `v4.1.0`**, run `48575773119`: guard,
+  desktop-windows, desktop-macos, desktop-linux, checksums and notes — all six
+  green first try; the main-branch Tests run green too.
+- **16 assets**: `MuseCodeIcon_4.1.0_universal.dmg`,
+  `MuseCodeIcon_4.1.0_universal-macos.zip`,
+  `MuseCodeIcon_universal.app.tar.gz` (+`.sig`),
+  `MuseCodeIcon_4.1.0_x64-setup.exe` (+`.sig`) and its portable zip,
+  AppImage/deb/rpm (+`.sig`s) with the Linux portable zip, plus `latest.json`
+  and `SHA256SUMS`.
+- **Checked after publishing:** `latest.json` reports `version: 4.1.0` with all
+  ten platform keys; the downloaded `MuseCodeIcon_4.1.0_x64-setup.exe` hashes
+  to `9F8F7BDC…04AEF`, exactly what `SHA256SUMS` carries; the signature is the
+  author's cert (`CN=yourbossdonpely`, self-signed root, as documented); the
+  release body opens with "What's new in 4.1.0" and the exact changelog entry;
+  `/releases/latest` points at `v4.1.0`.
+- **Version spots:** the six `package.json` manifests, `package-lock.json` (7
+  workspace entries; 4 third-party `4.0.0`s left alone), `Cargo.toml`, the
+  `musecodeicon` line of `Cargo.lock`, `tauri.conf.json`, the `research.ts`
+  user agent, `CONTRIBUTING.md`'s newest tag, the changelog entry, and the
+  README download links, roadmap and feature bullet.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or
