@@ -16,6 +16,7 @@ $ERR_FILE = Join-Path $AppDir '.setup-error.txt'
 $LOG_FILE = Join-Path $AppDir 'setup.log'
 $NODE_FALLBACK = 'v26.13.1'
 $WS_FALLBACK_TGZ = 'https://registry.npmjs.org/ws/-/ws-8.23.0.tgz'
+$BROWSE_FALLBACK_TGZ = 'https://registry.npmjs.org/@opencode/browse-windows-x64/-/browse-windows-x64-0.4.0.tgz'
 
 function Log($msg) {
   try { Add-Content -Path $LOG_FILE -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss ') + $msg) } catch {}
@@ -109,6 +110,41 @@ function Stage1 {
     if (-not (Test-Path $wsPkg)) { Fail 'ws install did not produce node_modules\ws\package.json.' }
     Log 'ws: installed'
   } else { Log 'ws: present' }
+  $browseExe = Join-Path $AppDir 'browse.exe'
+  if (-not (Test-Path $browseExe)) {
+    Log('browse: downloading')
+    $btgz = $BROWSE_FALLBACK_TGZ
+    try {
+      $bmeta = Invoke-RestMethod -Uri 'https://registry.npmjs.org/@opencode/browse-windows-x64/latest' -TimeoutSec 60
+      if ($bmeta.dist.tarball) { $btgz = $bmeta.dist.tarball }
+    } catch { Log('browse registry fetch failed, fallback tgz') }
+    $btar = $null
+    try { $btar = (Get-Command tar -ErrorAction Stop).Source } catch {}
+    if (-not $btar) { Warn 'tar.exe not found; skipped browse.exe download (agent browser tools unavailable).' }
+    else {
+      $bdl = Join-Path $env:TEMP 'browse-dl.tgz'
+      $bxd = Join-Path $env:TEMP 'browse-dl'
+      try {
+        if (Test-Path $bxd) { Remove-Item $bxd -Recurse -Force }
+        New-Item -ItemType Directory $bxd | Out-Null
+        Invoke-WebRequest -Uri $btgz -OutFile $bdl -TimeoutSec 300
+        & $btar -xzf $bdl -C $bxd
+        if ($LASTEXITCODE -ne 0) { throw 'tar extract failed' }
+        Copy-Item (Join-Path $bxd 'package\bin\browse.exe') $browseExe -Force
+      } catch { Warn ('Could not download browse.exe: ' + $_.Exception.Message + ' (agent browser tools unavailable).') }
+      finally {
+        if (Test-Path $bdl) { Remove-Item $bdl -Force }
+        if (Test-Path $bxd) { Remove-Item $bxd -Recurse -Force }
+      }
+      if (Test-Path $browseExe) {
+        try {
+          $bv = & $browseExe version 2>&1
+          if ($LASTEXITCODE -eq 0) { Log ('browse: installed ' + "$bv".Trim()) }
+          else { Warn 'Downloaded browse.exe does not run (agent browser tools unavailable).' }
+        } catch { Warn 'Downloaded browse.exe does not run (agent browser tools unavailable).' }
+      }
+    }
+  } else { Log 'browse: present' }
   $muse = $false
   try { if (Get-Command muse -ErrorAction Stop) { $muse = $true } } catch {}
   if (-not $muse) {

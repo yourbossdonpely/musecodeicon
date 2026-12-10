@@ -1,7 +1,7 @@
 # Muse CLI GUI by Don PELY — the bridge GUI (older app)
 
-The portable Windows GUI + WebSocket bridge for the `muse` CLI. Unchanged since
-MuseCodeIcon took over; it lives on here for the machines still running it.
+The portable Windows GUI + WebSocket bridge for the `muse` CLI. Rarely changed
+since MuseCodeIcon took over; it lives on here for the machines still running it.
 
 **Docs:** the full write-up is below — features, screenshots, launchers, quick start,
 OpenCode/FreeBuff wiring, development, troubleshooting, changelog. The current app is
@@ -47,7 +47,7 @@ A custom GUI that drives **Meta Muse Code** (your paid subscription) through the
 | **Projects** | Add/select/delete projects, sub-sessions per project, messages persisted per session, session export to Markdown |
 | **Skills** | Real list from `muse skills list`, enable/disable in the real CLI config |
 | **File browser** | Real filesystem tree for the selected project, file preview, attach files to prompts (up to 5) |
-| **Browser tab** | URL preview + open externally + one-click "Research this page" |
+| **Browser tab** | URL preview + open externally + one-click "Research this page" + agent browser-tools install/status (browse MCP) |
 | **More tab** | MCP servers, running sessions (`muse sessions`), git status / changed files, bridge info, API access (endpoint + key), OpenCode wiring (plugin status + one-click `opencode.json`) |
 | **Bridge controls** | Stop / Start / Quit the bridge from the footer status bar — no more hunting the console window |
 | **Subscription** | Live tier + window/weekly allowance from `muse usage`, refreshed after every run |
@@ -202,6 +202,12 @@ Cost note: every API call spends subscription prompts (one agent run per call).
 - Multi-run queue and parallel sessions
 
 ## Changelog
+
+## [v2.8.0] - 2026-12-09
+
+- **Agent browser tools**: one click in the Browser tab wires `browse` (real-Chrome MCP: open tabs, drive pages from JS, read state) into the `muse` CLI, so the agent can open the page and check its own work like OpenCode/FreeBuff do. First-run setup downloads `browse.exe`; the panel shows helper/relay/pairing status and the extension + `browse.exe pair` steps.
+- **Chat stays put**: the message list only follows new output when already at the bottom — reading up-thread no longer gets yanked on every token.
+- Suites green: 79/79 protocol, 117/117 GUI unit. (GUI e2e: 3/5 here with 2 pre-existing environment failures, identical on the clean tree.)
 
 ## [v2.7.0] - 2026-11-25
 

@@ -1,4 +1,4 @@
-// muse-bridge.js v2.7.0 — WebSocket bridge + OpenAI-compatible HTTP API for the Muse CLI.
+// muse-bridge.js v2.8.0 — WebSocket bridge + OpenAI-compatible HTTP API for the Muse CLI.
 // WS protocol: client sends {id, action, ...}; server replies {id, type:'result', ...}
 // for requests, and streams {id, type:'exec-*'} events for agent runs.
 // HTTP API (localhost only, bearer key): GET /v1/models, POST /v1/chat/completions.
@@ -11,7 +11,7 @@ const crypto = require('crypto');
 const http = require('http');
 
 const PORT = process.env.MUSE_BRIDGE_PORT || 8765;
-const VERSION = '2.7.0';
+const VERSION = '2.8.0';
 // Name the console window so it is obvious what it is and that closing it stops the bridge.
 try { process.title = 'Muse Bridge :' + PORT + ' (close this window to stop)'; } catch (e) {}
 // Paused from the GUI footer (bridge-stop): runs are refused, process stays up for bridge-start.
@@ -39,6 +39,65 @@ function resolveMuse() {
   return { file: 'muse', prefix: [], shell: true, label: 'muse (PATH)' };
 }
 const MUSE = resolveMuse();
+
+// ---------------- browse executable (browser tools for the agent) ----------------
+// The agent drives the user's real Chrome-family browser through browse (MCP
+// server `browse mcp` + relay + extension). BROWSE_CMD override: path to the
+// exe, or a .js stub (run with node, for tests). Otherwise browse.exe must sit
+// next to this bridge file (first-run setup downloads it).
+const BROWSE_EXTENSION_URL = 'https://chromewebstore.google.com/detail/mfnicocicmmlkpjnaffgihfjhdgjkdjg';
+function resolveBrowse() {
+  const over = process.env.BROWSE_CMD;
+  if (over) {
+    if (/\.js$/i.test(over)) return { file: process.execPath, prefix: [over], shell: false, label: over };
+    if (/(\.cmd|\.bat)$/i.test(over)) return { file: over, prefix: [], shell: true, label: over };
+    return { file: over, prefix: [], shell: false, label: over };
+  }
+  return { file: path.join(__dirname, 'browse.exe'), prefix: [], shell: false, label: 'browse.exe' };
+}
+function runBrowse(args, opts = {}) {
+  const b = resolveBrowse();
+  return runCmd(b.file, [...(b.prefix || []), ...args], { shell: b.shell, timeout: opts.timeout || 20000 });
+}
+function parsePairedBrowsers(out) {
+  const ids = [];
+  for (const line of String(out || '').split('\n')) {
+    const t = line.trim();
+    if (!t || /^\s/.test(line)) continue;
+    if (/^(no|none)\b/i.test(t)) continue;
+    const id = t.split(/\s+/)[0];
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+async function browseReport() {
+  const b = resolveBrowse();
+  const rep = { exe: b.label, present: false, version: null, relay: null, paired: [], mcpWired: null, extensionUrl: BROWSE_EXTENSION_URL };
+  const v = await runBrowse(['version'], { timeout: 20000 });
+  if (v.code !== 0) return { ...rep, error: 'browse not found: ' + (b.label || 'browse.exe') };
+  rep.present = true;
+  rep.version = (v.stdout || '').trim().split(/\s+/)[0] || null;
+  try {
+    const s = await runBrowse(['status', '--json'], { timeout: 20000 });
+    if (s.code === 0) {
+      const j = JSON.parse(s.stdout);
+      if (j && j.relay) rep.relay = { running: !!j.relay.running, endpoint: j.relay.endpoint || null };
+      if (j && j.setup && j.setup.version) rep.version = String(j.setup.version);
+    }
+  } catch (e) { /* status json optional */ }
+  try {
+    const p = await runBrowse(['pair', '--list'], { timeout: 20000 });
+    if (p.code === 0) rep.paired = parsePairedBrowsers(p.stdout);
+  } catch (e) { /* pairing optional */ }
+  try {
+    const l = await runMuse(['mcp', 'list', '--json'], { cwd: __dirname, timeout: 60000 });
+    if (l.code === 0) {
+      const j = JSON.parse(l.stdout);
+      rep.mcpWired = ((j && j.servers) || []).some((x) => x && x.name === 'browse');
+    }
+  } catch (e) { /* muse optional */ }
+  return rep;
+}
 
 // ---------------- validation ----------------
 const ALLOW = {
@@ -823,6 +882,20 @@ async function handleBuffered(socket, msg, action) {
       const r = await runMuse(['mcp', 'get', name, '--json'], { cwd: __dirname, timeout: 60000 });
       if (r.code !== 0) throw new Error('mcp get failed: ' + ((r.stderr || r.stdout) || ('exit ' + r.code)).slice(0, 500));
       try { return ok(JSON.parse(r.stdout)); } catch (e) { return ok({ raw: r.stdout.slice(0, 2000) }); }
+    }
+    if (action === 'browser-status') {
+      return ok(await browseReport());
+    }
+    if (action === 'browser-install') {
+      const b = resolveBrowse();
+      const probe = await runBrowse(['version'], { timeout: 20000 });
+      if (probe.code !== 0) throw new Error('browse.exe not found next to the bridge. Re-run MuseCLIGUI.exe (first-run setup downloads it) or install it globally: npm install -g @opencode/browse');
+      const stubbed = (b.prefix || []).length > 0 && /\.js$/i.test(String((b.prefix || [])[0] || ''));
+      const exePath = stubbed ? b.label : (path.isAbsolute(b.file) ? b.file : (/[/\\]/.test(b.file) ? path.join(__dirname, b.file) : b.file));
+      const r = await runMuse(['mcp', 'add', 'browse', '--user', '--', exePath, 'mcp'], { cwd: __dirname, timeout: 60000 });
+      if (r.code !== 0) throw new Error('mcp add failed: ' + ((r.stdout + '\n' + r.stderr) || ('exit ' + r.code)).slice(0, 800));
+      const rep = await browseReport();
+      return ok({ ...rep, wired: true, note: 'Browse MCP wired. The agent gets browser tools in new sessions. One browser still needs the extension + pairing: ' + BROWSE_EXTENSION_URL });
     }
     if (action === 'pick-folder') {
       const startIn = typeof msg.startIn === 'string' && msg.startIn ? msg.startIn : os.homedir();

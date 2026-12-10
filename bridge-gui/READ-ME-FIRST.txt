@@ -1,10 +1,10 @@
-Muse CLI GUI v2.7.0 (Windows)
+Muse CLI GUI v2.8.0 (Windows)
 =============================
 1. Unzip this folder anywhere.
 2. Double-click MuseCLIGUI.exe.
    First launch: Windows SmartScreen may still ask - choose More info > Run anyway.
    (The exe is signed with the author's certificate, but it is not EV-fleet trusted yet.)
-3. First run sets up Node.js (if missing) and OpenCode wiring automatically.
+3. First run sets up Node.js (if missing), the browser helper, and OpenCode wiring automatically.
 4. The bridge starts, then the GUI opens in your browser. Keep the bridge window open while you use the app -
    use the Stop / Start / Quit buttons in the GUI footer to control it.
 Bonus: the bridge also serves an OpenAI-compatible API for OpenCode

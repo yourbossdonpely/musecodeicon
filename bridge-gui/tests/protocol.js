@@ -54,7 +54,7 @@ async function main() {
     }
   } catch (e) {}
   const proc = spawn(process.execPath, [path.join(ROOT, 'muse-bridge.js')], {
-    env: { ...process.env, MUSE_BRIDGE_PORT: '18765', MUSE_CMD: path.join(__dirname, 'stub-muse.js'), MUSE_PICKER_CMD: 'echo C:\\\\picked', MUSE_API_PORT: '18766', MUSE_API_KEY: 'test-key-123', STUB_DUMP_ARGS: stubDump },
+    env: { ...process.env, MUSE_BRIDGE_PORT: '18765', MUSE_CMD: path.join(__dirname, 'stub-muse.js'), BROWSE_CMD: path.join(__dirname, 'stub-browse.js'), MUSE_PICKER_CMD: 'echo C:\\\\picked', MUSE_API_PORT: '18766', MUSE_API_KEY: 'test-key-123', STUB_DUMP_ARGS: stubDump },
     cwd: ROOT, stdio: process.env.MUSE_BRIDGE_LOG ? ['ignore', 'pipe', 'pipe'] : 'ignore',
   });
   if (process.env.MUSE_BRIDGE_LOG) {
@@ -127,7 +127,7 @@ async function runTests(proj, stubDump) {
   }
 
   const ping = await rpc('ping');
-  check('ping', ping.ok && ping.data.version === '2.7.0' && ping.data.paused === false, JSON.stringify(ping));
+  check('ping', ping.ok && ping.data.version === '2.8.0' && ping.data.paused === false, JSON.stringify(ping));
   const pick = await rpc('pick-folder', {});
   check('pick-folder', pick.ok && pick.data.path === 'C:\\\\picked', JSON.stringify(pick));
   const drives = await rpc('fs-drives');
@@ -156,6 +156,12 @@ async function runTests(proj, stubDump) {
   check('mcp-remove', mrm.ok, JSON.stringify(mrm));
   const sess = await rpc('sessions-list');
   check('sessions-list', sess.ok && sess.data.sessions.length === 1, JSON.stringify(sess));
+  const bstat = await rpc('browser-status');
+  check('browser-status', bstat.ok && bstat.data.present === true && bstat.data.version === '0.9.9-test' && bstat.data.paired.length === 1 && bstat.data.mcpWired === false && typeof bstat.data.extensionUrl === 'string', JSON.stringify(bstat));
+  const binst = await rpc('browser-install');
+  check('browser-install', binst.ok && binst.data.wired === true && binst.data.present === true, JSON.stringify(binst));
+  const dumpLines = fs.readFileSync(stubDump, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  check('browser-install-mcp-args', dumpLines.some((a) => a[0] === 'mcp' && a[1] === 'add' && a[2] === 'browse' && a.includes('--user') && a[a.length - 1] === 'mcp' && a.some((x) => String(x).endsWith('stub-browse.js'))), stubDump);
   const ls = await rpc('fs-list', { root: proj, rel: '' });
   check('fs-list', ls.ok && ls.data.entries.some((e) => e.name === 'a.txt'), JSON.stringify(ls).slice(0, 200));
   const esc = await rpc('fs-list', { root: proj, rel: '..\\..' });

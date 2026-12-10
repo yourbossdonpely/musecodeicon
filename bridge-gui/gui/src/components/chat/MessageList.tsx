@@ -13,7 +13,12 @@ export function MessageList() {
   const liveLen = runs.reduce((n, r) => n + r.text.length + r.tools.length, 0);
   useEffect(() => {
     const el = ref.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    // Follow live output only when the reader is already at the bottom: a new
+    // message or streamed token must never yank a reader up-thread — the previous
+    // message stays where it stopped until they scroll down themselves.
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (nearBottom) el.scrollTop = el.scrollHeight;
   }, [currentMessages.length, liveLen]);
   const empty = !currentMessages.length && !runs.length;
   return (

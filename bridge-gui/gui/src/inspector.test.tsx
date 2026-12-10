@@ -51,6 +51,25 @@ test('browser go and research work', async () => {
   expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).value).toContain('example.com');
 });
 
+test('browser tools install wires the agent', async () => {
+  const mock = setup();
+  mock.rpcImpl['browser-status'] = () => ({ present: true, version: '0.4.0', relay: null, paired: [], mcpWired: false, extensionUrl: 'https://example.test/ext' });
+  mock.rpcImpl['browser-install'] = () => ({ present: true, version: '0.4.0', relay: null, paired: [], mcpWired: true, wired: true, extensionUrl: 'https://example.test/ext' });
+  fireEvent.click(screen.getByText('Browser'));
+  await waitFor(() => expect(screen.getByTestId('browser-tools-status')).toHaveTextContent('not wired'));
+  fireEvent.click(screen.getByTestId('browser-install-btn'));
+  await waitFor(() => expect(screen.getByTestId('toast-stack')).toHaveTextContent('Browser tools wired'));
+  await waitFor(() => expect(screen.getByTestId('browser-tools-status')).toHaveTextContent('Wired to the agent'));
+});
+
+test('browser tools show ready when paired', async () => {
+  const mock = setup();
+  mock.rpcImpl['browser-status'] = () => ({ present: true, version: '0.4.0', relay: { running: true, endpoint: 'http://127.0.0.1:19988' }, paired: ['work'], mcpWired: true, extensionUrl: 'https://example.test/ext' });
+  fireEvent.click(screen.getByText('Browser'));
+  await waitFor(() => expect(screen.getByTestId('browser-tools-status')).toHaveTextContent('Ready'));
+  expect(screen.queryByTestId('browser-install-btn')).not.toBeInTheDocument();
+});
+
 test('more tab lists integrations', async () => {
   setup();
   fireEvent.click(screen.getByText('More'));
