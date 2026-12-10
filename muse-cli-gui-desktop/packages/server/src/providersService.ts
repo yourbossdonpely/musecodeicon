@@ -3,6 +3,7 @@
 // it, so the picker, Settings and the running sessions cannot disagree.
 
 import { join } from "node:path";
+import { resolveModel } from "./modelCatalog.js";
 import { ProviderAdapter, type AdapterTarget } from "./providerAdapter.js";
 import {
   RouterStore,
@@ -16,10 +17,16 @@ import {
   lmStudioLoad,
   lmStudioStart,
   lmStudioStatus,
+  normalizeApiKeyEnv,
+  normalizeBodyMap,
+  normalizeHeaderMap,
+  normalizeModelOverrides,
   normalizeProvidersFile,
   pickerColumns,
   readMuseDefaults,
   toView,
+  type ActiveVariant,
+  type Normalized,
   type ProvidersFile,
   type ProvidersView,
   type RouterKind,
@@ -33,6 +40,10 @@ export interface UpsertRouterInput {
   kind?: unknown;
   baseUrl?: unknown;
   apiKey?: unknown;
+  apiKeyEnv?: unknown;
+  headers?: unknown;
+  body?: unknown;
+  modelOverrides?: unknown;
   enabled?: unknown;
 }
 
@@ -113,10 +124,16 @@ export class ProvidersService {
   }
 
   private adapterTarget(router: RouterProfile): AdapterTarget {
+    const variant = this.file.activeVariant;
     return {
       providerId: router.id,
       baseUrl: router.baseUrl,
       apiKey: router.apiKey,
+      apiKeyEnv: router.apiKeyEnv,
+      headers: router.headers,
+      body: router.body,
+      modelOverrides: router.modelOverrides,
+      activeVariant: variant && variant.routerId === router.id ? { modelId: variant.modelId, variantId: variant.variantId } : null,
       fallbackModel: router.models[0] ?? "",
       models: router.models,
     };
@@ -139,9 +156,36 @@ export class ProvidersService {
     return {
       meta: true,
       activeId: this.file.activeId,
+      activeVariant: this.file.activeVariant,
       routers: this.file.routers.map((router) => toView(router, this.file.activeId)),
       columns: pickerColumns(this.file.routers),
     };
+  }
+
+  /**
+   * Selects a model variant, or clears the selection with null. The variant must
+   * exist on the router's model right now; anything else is refused rather than
+   * stored stale.
+   */
+  async switchVariant(variant: ActiveVariant | null): Promise<ProvidersView> {
+    await this.hydrate();
+    if (variant !== null) {
+      const router = this.file.routers.find((r) => r.id === variant.routerId);
+      const resolved = router ? resolveModel(variant.modelId, router.modelOverrides[variant.modelId], router) : null;
+      if (!router || !router.models.includes(variant.modelId) || !resolved?.variants.some((v) => v.id === variant.variantId)) {
+        throw new ProviderError(404, "No such router model variant.");
+      }
+    }
+    this.file.activeVariant = variant;
+    await this.save();
+    await this.applyActive();
+    return await this.view();
+  }
+
+  private clearVariantFor(routerId: string): void {
+    if (this.file.activeVariant?.routerId === routerId) {
+      this.file.activeVariant = null;
+    }
   }
 
   /** Meta's own defaults, so the picker can label the Meta column honestly. */
@@ -151,30 +195,56 @@ export class ProvidersService {
 
   async upsert(input: UpsertRouterInput): Promise<RouterView> {
     await this.hydrate();
-    const kind = input.kind;
+    const id = typeof input.id === "string" && input.id ? input.id : null;
+    const existing = id ? this.file.routers.find((r) => r.id === id) : undefined;
+    // Absent fields keep the saved value, so a toggle or rename never wipes the
+    // key, env names or overlays. Present fields validate and overwrite; an empty
+    // key clears it.
+    const kind = input.kind === undefined ? (existing?.kind ?? null) : input.kind;
     if (!isRouterKind(kind)) {
       throw new ProviderError(400, "Pick a router type.");
     }
-    const baseUrl = typeof input.baseUrl === "string" ? input.baseUrl.trim().replace(/\/+$/, "") : "";
-    const problem = baseUrlProblem(baseUrl);
+    const routerId = id ?? suggestId(kind, this.file.routers);
+    if (!isRouterId(routerId)) {
+      throw new ProviderError(400, "Use lowercase letters, digits, - and _ for the id.");
+    }
+    const target = existing ?? { id: routerId } as Partial<RouterProfile>;
+    const rawBase = input.baseUrl === undefined ? target.baseUrl : typeof input.baseUrl === "string" ? input.baseUrl.trim().replace(/\/+$/, "") : "";
+    const problem = baseUrlProblem(rawBase ?? "");
     if (problem) {
       throw new ProviderError(400, problem);
     }
-    const id = typeof input.id === "string" && input.id ? input.id : suggestId(kind, this.file.routers);
-    if (!isRouterId(id)) {
-      throw new ProviderError(400, "Use lowercase letters, digits, - and _ for the id.");
-    }
-    const name = typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 80) : defaultName(kind as RouterKind);
-    const apiKey = typeof input.apiKey === "string" && input.apiKey.trim() ? input.apiKey.trim() : null;
-    const enabled = input.enabled === true;
+    const baseUrl = rawBase as string;
+    const name =
+      input.name === undefined
+        ? (target.name ?? defaultName(kind as RouterKind))
+        : typeof input.name === "string" && input.name.trim()
+          ? input.name.trim().slice(0, 80)
+          : defaultName(kind as RouterKind);
+    const apiKey = input.apiKey === undefined ? (target.apiKey ?? null) : typeof input.apiKey === "string" && input.apiKey.trim() ? input.apiKey.trim() : null;
+    const enabled = input.enabled === undefined ? (target.enabled ?? false) : input.enabled === true;
+    const checked = <T,>(label: string, result: Normalized<T>): T => {
+      if (result.problems.length > 0) {
+        throw new ProviderError(400, `${label}: ${result.problems.join(" ")}`);
+      }
+      return result.value;
+    };
+    const apiKeyEnv = input.apiKeyEnv === undefined ? (target.apiKeyEnv ?? []) : checked("Env keys", normalizeApiKeyEnv(input.apiKeyEnv));
+    const headers = input.headers === undefined ? (target.headers ?? {}) : checked("Headers", normalizeHeaderMap(input.headers));
+    const body = input.body === undefined ? (target.body ?? {}) : checked("Body", normalizeBodyMap(input.body));
+    const modelOverrides =
+      input.modelOverrides === undefined ? (target.modelOverrides ?? {}) : checked("Model overrides", normalizeModelOverrides(input.modelOverrides));
 
-    const existing = this.file.routers.find((r) => r.id === id);
     const router: RouterProfile = existing ?? {
-      id,
+      id: routerId,
       name,
       kind: kind as RouterKind,
       baseUrl,
       apiKey,
+      apiKeyEnv,
+      headers,
+      body,
+      modelOverrides,
       enabled,
       models: [],
       modelsFetchedAt: null,
@@ -184,6 +254,10 @@ export class ProvidersService {
     router.kind = kind as RouterKind;
     router.baseUrl = baseUrl;
     router.apiKey = apiKey;
+    router.apiKeyEnv = apiKeyEnv;
+    router.headers = headers;
+    router.body = body;
+    router.modelOverrides = modelOverrides;
     router.enabled = enabled;
 
     // Testing here is what makes "configured" mean something: a saved router
@@ -198,8 +272,20 @@ export class ProvidersService {
     if (!existing) {
       this.file.routers.push(router);
     }
-    if (this.file.activeId === id && (!router.enabled || !probe.ok)) {
+    if (this.file.activeId === routerId && (!router.enabled || !probe.ok)) {
       this.file.activeId = null;
+    }
+    if (!router.enabled) {
+      this.clearVariantFor(routerId);
+    } else {
+      // A re-probe can rename the variant away; never point at one that is gone.
+      const selected = this.file.activeVariant;
+      if (selected && selected.routerId === routerId) {
+        const resolved = resolveModel(selected.modelId, router.modelOverrides[selected.modelId], router);
+        if (!router.models.includes(selected.modelId) || !resolved.variants.some((v) => v.id === selected.variantId)) {
+          this.file.activeVariant = null;
+        }
+      }
     }
     await this.save();
     await this.applyActive();
@@ -216,6 +302,7 @@ export class ProvidersService {
     if (this.file.activeId === id) {
       this.file.activeId = null;
     }
+    this.clearVariantFor(id);
     await this.save();
     await this.applyActive();
   }
@@ -251,6 +338,7 @@ export class ProvidersService {
     await this.hydrate();
     if (id === null) {
       this.file.activeId = null;
+      this.file.activeVariant = null;
       await this.save();
       await this.applyActive();
       return await this.view();
@@ -266,6 +354,9 @@ export class ProvidersService {
       throw new ProviderError(400, "That router listed no models. Refresh its models first.");
     }
     this.file.activeId = id;
+    if (this.file.activeVariant && this.file.activeVariant.routerId !== id) {
+      this.file.activeVariant = null;
+    }
     await this.save();
     await this.applyActive();
     return await this.view();

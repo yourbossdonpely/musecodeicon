@@ -260,8 +260,8 @@ export function routeSkill(prompt: string, skills: readonly SkillEntry[]): Skill
   let bestWords = 0;
   let tied = false;
   for (const skill of skills) {
-    // Muse loads its own "on" skills itself; these folder files are invisible to it.
-    if (skill.scope !== "folder") {
+    // Muse loads its own "on" skills itself; folder and remote files are invisible to it.
+    if (skill.scope !== "folder" && skill.scope !== "remote") {
       continue;
     }
     const names = new Set([
@@ -292,6 +292,75 @@ export function routeSkill(prompt: string, skills: readonly SkillEntry[]): Skill
     }
   }
   return best !== null && !tied ? best : null;
+}
+
+/** How many folder skills the per-send library list names before it counts the rest. */
+export const SKILL_LIST_LIMIT = 25;
+
+export interface SkillListEntry {
+  id: string;
+  name: string;
+  blurb: string;
+}
+
+/** Folder and remote skills as list lines, alphabetical so diffs stay stable across sends. */
+export function skillListEntries(skills: readonly SkillEntry[]): SkillListEntry[] {
+  return [...skills]
+    .filter((s) => s.scope === "folder" || s.scope === "remote")
+    .map((s) => ({ id: s.id, name: s.displayName || s.name, blurb: (s.shortDescription ?? s.description ?? "").trim() || "(no description yet)" }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+/**
+ * The library block prepended to a send: what project skills exist, so near-misses
+ * stay visible even when nothing auto-applied. Empty when there is nothing to say.
+ */
+export function skillListBlock(skills: readonly SkillEntry[], total: number): string {
+  const shown = skillListEntries(skills).slice(0, SKILL_LIST_LIMIT);
+  if (shown.length === 0) {
+    return "";
+  }
+  const lines = shown.map((e) => `- ${e.name}: ${e.blurb}`);
+  const hidden = Math.max(0, total - shown.length);
+  if (hidden > 0) {
+    lines.push(`(+${hidden} more in the library)`);
+  }
+  lines.push("To use one, ask the user to invoke it by name.");
+  return `<available_skills>\n${lines.join("\n")}\n</available_skills>`;
+}
+
+/** What changed in the library list since the last send: added, removed and rewritten lines. */
+export function skillListDelta(
+  before: readonly SkillListEntry[],
+  totalBefore: number,
+  after: readonly SkillListEntry[],
+  totalAfter: number,
+): string {
+  const lines: string[] = [];
+  const prev = new Map(before.map((e) => [e.id, e]));
+  const next = new Map(after.map((e) => [e.id, e]));
+  for (const [id, entry] of next) {
+    const was = prev.get(id);
+    if (!was) {
+      lines.push(`+ ${entry.name}: ${entry.blurb}`);
+    } else if (was.blurb !== entry.blurb || was.name !== entry.name) {
+      lines.push(`~ ${entry.name}: ${entry.blurb}`);
+    }
+  }
+  for (const [id, entry] of prev) {
+    if (!next.has(id)) {
+      lines.push(`- ${entry.name}`);
+    }
+  }
+  const hiddenBefore = Math.max(0, totalBefore - before.length);
+  const hiddenAfter = Math.max(0, totalAfter - after.length);
+  if (hiddenAfter !== hiddenBefore) {
+    lines.push(hiddenAfter > 0 ? `(+${hiddenAfter} more in the library)` : "(the full library is listed)");
+  }
+  if (lines.length === 0) {
+    return "";
+  }
+  return `<available_skills_update>\n${lines.join("\n")}\n</available_skills_update>`;
 }
 
 /** The turn a skill invocation sends: the model gets instructions, the transcript shows what was typed. */

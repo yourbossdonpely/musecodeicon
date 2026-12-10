@@ -1,6 +1,6 @@
 {
   "name": "@musecodeicon/server",
-  "version": "3.5.8",
+  "version": "4.0.0",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "description": "MuseCodeIcon local server: REST + SSE bridge between the shared UI and Muse MSP hosts",
@@ -16,7 +16,8 @@
   },
   "dependencies": {
     "@harjjotsinghh/aonia": "^0.1.0",
-    "@musecodeicon/daemon": "*"
+    "@musecodeicon/daemon": "*",
+    "openai": "^7.72.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
@@ -27,5 +28,3 @@
     "node": ">=22"
   }
 }
-
-

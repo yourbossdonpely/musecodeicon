@@ -1520,6 +1520,62 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   exactly what `SHA256SUMS` carries; the signature is the author's cert (self-signed root,
   as documented); the release body opens with "What's new in 3.5.8" and the notes above.
 
+## Pending prompts sit under the previous reply
+
+- **Reported:** with the prompt item slow to land, the running turn's Working
+  line painted above the user's just-sent message (the lingering echo rendered
+  after the whole timeline), and a mismatched echo could double the message.
+- **Fixed:** pending prompts interleave into the thread timeline by write time
+  (`model/timeline.ts`, pinned ahead of their own turn whatever the clocks say),
+  so a fresh message sits under the previous reply and Working lands under it;
+  an echo whose turn already shows its prompt stays out (steered notes excepted).
+  Covered by `test/timeline.test.ts` (7 tests) plus a scripted demo reproduction.
+- **Unreleased.**
+
+## Router traffic runs on the official OpenAI SDK
+
+- **New:** router model probes and adapter chat completions go through the `openai` package (v7)
+  instead of hand-rolled fetch: same requests, retries off, streams unbounded, keyless servers
+  unchanged, Meta route untouched (it carries no base URL at all). Servers that ignore `stream: true`
+  still get a whole-body answer from the same POST; odd `/models` bodies fall back to a tolerant raw read.
+- **Unreleased.**
+
+## Thread loads say they are loading
+
+- **Reported:** opening a thread showed a blank view or a stale cached snapshot with no signal, then
+  jumped when the fresh state landed; a sent message could sit with no visible progress either.
+- **Fixed:** an empty loading thread shows a centered Loading panel with a filling bar; a cached
+  snapshot carries a floating Syncing strip (overlay, no layout shift) until the sync lands or fails;
+  a non-empty reload shows the same strip as Loading. New `syncing` flag on the thread state, set
+  around the cached-sync converge.
+- **Unreleased.**
+
+## Provider upgrades from the OpenCode playbook
+
+- **New:** env-held keys (explicit key first, then first set var, read per request); per-provider and
+  per-model header/body overlays with validation and secrets kept out; a shipped cost/limits/variants
+  catalog with per-model overrides; tool-capability gating that refuses unsupported turns up front;
+  named model variants (effort + body) selectable from the picker; picker rows showing price, window
+  and tool support; router turns priced like Meta ones. API keys no longer echo to views, and saving
+  or toggling a router preserves fields the call did not name (toggling used to wipe the key).
+- **Unreleased.**
+
+## Skill upgrades from the OpenCode playbook
+
+- **New:** sends carry a short skill library with added/removed/changed deltas instead of silence;
+  folder skills record content hashes with re-approval on change; remote skills ask once before ever
+  applying; versioned skill feeds (`index.json` pull into a local cache, traversal/size guarded, atomic
+  swap) managed from Settings; SKILL.md frontmatter standard documented with a sample skill.
+- **Unreleased.**
+
+## v4.0.0 — routers on the official OpenAI SDK
+
+- **Ships:** the SDK router transport above, pending prompts under the previous reply, the thread
+  loading indicator, and the provider + skill upgrades from the OpenCode playbook.
+- **Version:** 4.0.0 in all six `package.json` manifests and `package-lock.json`, `Cargo.toml`, the
+  app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README
+  download links and roadmap moved on.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

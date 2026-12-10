@@ -8,6 +8,9 @@ import {
   parseSlash,
   resolveSlash,
   routeSkill,
+  SKILL_LIST_LIMIT,
+  skillListBlock,
+  skillListDelta,
   skillSummary,
   skillTurn,
   slashCommands,
@@ -190,5 +193,73 @@ describe("saved Ultra effort", () => {
     const { defaultPrefs, revivePrefs } = await import("../src/model/store.js");
     assert.equal(revivePrefs({ effort: "ultra" }, defaultPrefs()).effort, "max");
     assert.equal(revivePrefs({ effort: "xhigh" }, defaultPrefs()).effort, "xhigh");
+  });
+});
+
+describe("skillListBlock", () => {
+  const present = (name: string, blurb: string, scope: SkillEntry["scope"] = "folder"): SkillEntry => ({
+    id: `${scope}:${name}`,
+    name,
+    displayName: name,
+    description: blurb,
+    shortDescription: blurb,
+    scope,
+    activation: "user-invocable-only",
+  });
+
+  it("lists folder skills with their blurbs, alphabetically", () => {
+    const block = skillListBlock([present("zebra", "Stripes."), present("apple", "Fruit.")], 2);
+    assert.match(block, /^<available_skills>\n/);
+    assert.match(block, /- apple: Fruit\./);
+    const apple = block.indexOf("- apple:");
+    const zebra = block.indexOf("- zebra:");
+    assert.ok(apple >= 0 && zebra > apple, "alphabetical so diffs stay stable");
+    assert.match(block, /invoke it by name/);
+    assert.match(block, /<\/available_skills>$/);
+  });
+
+  it("caps long libraries and says how many more exist", () => {
+    assert.ok(SKILL_LIST_LIMIT > 0);
+    const many = Array.from({ length: SKILL_LIST_LIMIT + 5 }, (_, i) => present(`s${String(i).padStart(2, "0")}`, "B."));
+    const block = skillListBlock(many, SKILL_LIST_LIMIT + 5);
+    assert.match(block, /\(\+5 more in the library\)/);
+    assert.ok(!block.includes("- s25:"), "beyond the cap stays out");
+  });
+
+  it("stays empty without folder skills", () => {
+    assert.equal(skillListBlock([], 0), "");
+    assert.equal(skillListBlock([present("cli", "B.", "user")], 1), "");
+  });
+
+  it("lists remote skills alongside folder skills", () => {
+    const block = skillListBlock([present("fed", "From a feed.", "remote")], 1);
+    assert.match(block, /- fed: From a feed\./);
+  });
+});
+
+describe("skillListDelta", () => {
+  const entry = (id: string, name: string, blurb: string) => ({ id, name, blurb });
+
+  it("stays silent when nothing changed", () => {
+    const before = [entry("folder:a", "a", "A.")];
+    assert.equal(skillListDelta(before, 1, [entry("folder:a", "a", "A.")], 1), "");
+  });
+
+  it("reports added, removed and rewritten blurbs", () => {
+    const delta = skillListDelta(
+      [entry("folder:a", "a", "A."), entry("folder:gone", "gone", "G.")],
+      2,
+      [entry("folder:a", "a", "A, rewritten."), entry("folder:b", "b", "B.")],
+      2,
+    );
+    assert.match(delta, /^<available_skills_update>\n/);
+    assert.match(delta, /\+ b: B\./);
+    assert.match(delta, /- gone/);
+    assert.match(delta, /~ a: A, rewritten\./);
+  });
+
+  it("notes a changed library size on its own", () => {
+    const delta = skillListDelta([entry("folder:a", "a", "A.")], 1, [entry("folder:a", "a", "A.")], 4);
+    assert.match(delta, /\(\+3 more in the library\)/);
   });
 });

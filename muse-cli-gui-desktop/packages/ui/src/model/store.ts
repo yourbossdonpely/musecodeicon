@@ -132,6 +132,8 @@ export interface Prefs {
   threadModes: Record<string, TaskMode>;
   /** Plain prompts automatically apply the folder skill they match, instead of waiting for /skill. */
   skillRouting: boolean;
+  /** Approved skill content hashes by skill id; a mismatch asks again instead of applying. */
+  approvedSkillVersions: Record<string, string>;
   /** Saved prompt starters, by name. */
   templates: { name: string; text: string }[];
   /** One-shot delayed sends waiting for their time; re-armed on boot, text only. */
@@ -207,6 +209,7 @@ export function defaultPrefs(now = new Date().toISOString()): Prefs {
     defaultTaskMode: "build",
     threadModes: {},
     skillRouting: true,
+    approvedSkillVersions: {},
     templates: [],
     scheduledSends: [],
     density: "comfortable",
@@ -237,6 +240,12 @@ export interface ThreadState {
    * leaving a spinner that means nothing (#42).
    */
   stalled: boolean;
+  /**
+   * A cached snapshot is painted while its sync is still in flight. The view
+   * says so, so the snapshot landing and the fresh state replacing it never
+   * reads as a jump to nowhere.
+   */
+  syncing: boolean;
 }
 
 export interface Toast {
@@ -298,6 +307,8 @@ export interface AppState {
   skills: Record<string, SkillsState>;
   /** Kept skill folders plus the shared agents folder; null until the first load answers. */
   skillFolders: import("../types.js").SkillFoldersView | null;
+  /** Remote skill feeds; null until the first load answers. */
+  skillFeeds: import("../types.js").SkillFeedView[] | null;
   /** The user's MCP servers; null until the first load answers. */
   mcpServers: import("../types.js").McpServerView[] | null;
   /** Prompts that run themselves on a daily clock; null until the first load answers. */
@@ -383,6 +394,7 @@ export function initialState(prefs: Prefs): AppState {
     updates: null,
     skills: {},
     skillFolders: null,
+    skillFeeds: null,
     mcpServers: null,
     schedules: null,
     picker: null,
@@ -456,6 +468,11 @@ export function revivePrefs(raw: unknown, fallback: Prefs): Prefs {
       (v) => typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every(isTaskMode),
     ),
     skillRouting: pick("skillRouting", (v) => typeof v === "boolean"),
+    approvedSkillVersions: pick(
+      "approvedSkillVersions",
+      (v): v is Record<string, string> =>
+        typeof v === "object" && v !== null && !Array.isArray(v) && Object.values(v).every((h) => typeof h === "string"),
+    ),
     density: pick("density", (v) => v === "comfortable" || v === "compact"),
     templates: pick(
       "templates",

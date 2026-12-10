@@ -3980,3 +3980,117 @@ describe("host recovery", () => {
     await stream.stop();
   });
 });
+
+describe("skill feeds", () => {
+  async function fakeFeed(routes: Record<string, { status?: number; body: string; contentType?: string }>) {
+    const { createServer } = await import("node:http");
+    const bodies: Record<string, { status?: number; body: string; contentType?: string }> = { ...routes };
+    const server = createServer((req, res) => {
+      const url = new URL(req.url ?? "/", "http://feed.test");
+      const file = bodies[url.pathname];
+      if (!file) {
+        res.writeHead(404, { "content-type": "text/plain" });
+        res.end("missing");
+        return;
+      }
+      res.writeHead(file.status ?? 200, { "content-type": file.contentType ?? "application/octet-stream" });
+      res.end(file.body);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    return {
+      server,
+      root: `http://127.0.0.1:${port}`,
+      set(path: string, body: string) {
+        bodies[path] = { ...(bodies[path] ?? {}), body };
+      },
+    };
+  }
+
+  const FEED_INDEX = JSON.stringify({ version: 1, skills: [{ name: "fed", version: "2.0.0", files: ["SKILL.md"] }] });
+  const FED_BODY = "---\nname: fed\ndescription: From a feed.\n---\nBody.\n";
+
+  it("adds a feed, pulls it, and serves its skills as remote", async () => {
+    const feed = await fakeFeed({
+      "/index.json": { body: FEED_INDEX, contentType: "application/json" },
+      "/fed/SKILL.md": { body: FED_BODY },
+    });
+    const dir = await mkdtemp(join(tmpdir(), "musecodeicon-feeds-"));
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { dataDir: dir });
+    try {
+      const added = await send(base, "/api/skills/feeds", { url: `${feed.root}/index.json` });
+      assert.equal(added.status, 200);
+      assert.equal(added.json.feed.skills.length, 1);
+      const listed = await get(base, "/api/skills/feeds");
+      assert.equal(listed.feeds.length, 1);
+      assert.equal(listed.feeds[0].url, `${feed.root}/index.json`);
+      const slash = await get(base, `/api/slash?cwd=${encodeURIComponent(dir)}`);
+      const fed = (slash.skills as Array<{ id: string; scope: string }>).find((s) => s.id === "remote:fed");
+      assert.ok(fed, "feed skills join the catalog");
+      assert.equal(fed.scope, "remote");
+      const lookup = await get(base, "/api/skills/lookup?name=fed");
+      assert.equal(lookup.skill?.id, "remote:fed");
+    } finally {
+      feed.server.close();
+    }
+  });
+
+  it("refuses bad feed urls and failed pulls without saving", async () => {
+    const connection = new FakeConnection();
+    const dir = await mkdtemp(join(tmpdir(), "musecodeicon-feeds-"));
+    const { base } = await start(connection, { dataDir: dir });
+    const bad = await send(base, "/api/skills/feeds", { url: "file:///etc/index.json" });
+    assert.equal(bad.status, 400);
+    const down = await send(base, "/api/skills/feeds", { url: "http://127.0.0.1:9/index.json" });
+    assert.equal(down.status, 502);
+    const listed = await get(base, "/api/skills/feeds");
+    assert.deepEqual(listed.feeds, []);
+  });
+
+  it("removes a feed and drops its skills", async () => {
+    const feed = await fakeFeed({
+      "/index.json": { body: FEED_INDEX, contentType: "application/json" },
+      "/fed/SKILL.md": { body: FED_BODY },
+    });
+    const dir = await mkdtemp(join(tmpdir(), "musecodeicon-feeds-"));
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { dataDir: dir });
+    try {
+      const added = await send(base, "/api/skills/feeds", { url: `${feed.root}/index.json` });
+      const id = added.json.feed.id as string;
+      const removed = await send(base, `/api/skills/feeds/${id}`, undefined, "DELETE");
+      assert.equal(removed.status, 200);
+      const listed = await get(base, "/api/skills/feeds");
+      assert.deepEqual(listed.feeds, []);
+      const slash = await get(base, `/api/slash?cwd=${encodeURIComponent(dir)}`);
+      assert.ok(!(slash.skills as Array<{ id: string }>).some((s) => s.id === "remote:fed"), "removed feed leaves the catalog");
+      const missing = await send(base, "/api/skills/feeds/doesnotexist", undefined, "DELETE");
+      assert.equal(missing.status, 404);
+    } finally {
+      feed.server.close();
+    }
+  });
+
+  it("refreshes a feed in place", async () => {
+    const feed = await fakeFeed({
+      "/index.json": { body: FEED_INDEX, contentType: "application/json" },
+      "/fed/SKILL.md": { body: FED_BODY },
+    });
+    const dir = await mkdtemp(join(tmpdir(), "musecodeicon-feeds-"));
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { dataDir: dir });
+    try {
+      const added = await send(base, "/api/skills/feeds", { url: `${feed.root}/index.json` });
+      const id = added.json.feed.id as string;
+      feed.set("/fed/SKILL.md", "---\nname: fed\ndescription: Rewritten upstream.\n---\nBody.\n");
+      const refreshed = await send(base, `/api/skills/feeds/${id}/refresh`, {});
+      assert.equal(refreshed.status, 200);
+      const lookup = await get(base, "/api/skills/lookup?name=fed");
+      assert.equal(lookup.skill?.description, "Rewritten upstream.");
+    } finally {
+      feed.server.close();
+    }
+  });
+});

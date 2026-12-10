@@ -19,8 +19,9 @@ import {
   quoteSelection,
   toolKind,
 } from "../../model/format.js";
-import { streamingSpeed, turnCosts, turnSpeeds, type TurnCost, type TurnSpeed } from "../../model/usage.js";
+import { routerPriceOptions, streamingSpeed, turnCosts, turnSpeeds, type TurnCost, type TurnSpeed } from "../../model/usage.js";
 import { STARTER_PROMPTS, fallbackSuggestions, parseSuggestions, stripSuggestions } from "../../model/suggestions.js";
+import { buildTimeline, completedTime, sentTime } from "../../model/timeline.js";
 import { formatCost } from "../../model/pricing.js";
 import { signedOut, stuckThread } from "../../model/errors.js";
 import { isReviewTurn } from "../../model/review.js";
@@ -32,7 +33,7 @@ import { fileTarget } from "../../model/files.js";
 import { SentAttachments, refetchAttachments, toOutgoing, toPreview } from "../composer/attachments.js";
 import { CopyButton } from "../ui/Markdown.js";
 import { Tip } from "../ui/overlays.js";
-import { Button, IconButton, Shimmer, Spinner, cn } from "../ui/primitives.js";
+import { Button, IconButton, LoadingBar, Shimmer, Spinner, cn } from "../ui/primitives.js";
 import { PixelLoader } from "../ui/sourced.js";
 import {
   AgentText,
@@ -109,21 +110,18 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
         : null,
     [controller, cwd, props.sessionId],
   );
-  const costs = useMemo(() => turnCosts(fold, models), [fold.meta.calls, models]);
-  const echoes = fold.echoes.filter((e) => e.disposition !== "queued");
-  // Files the server kept for this thread, grouped by the turn they were sent with.
-  // Turns and the commands MuseCodeIcon ran share one timeline: a command's output caused the prompt after it.
-  const timeline = useMemo(() => {
-    let last = 0;
-    const blocks = turns.map((turn, index) => {
-      const at = sentTime(turn) ?? completedTime(turn) ?? last + 1;
-      last = at;
-      return { kind: "turn" as const, at, turn, index };
-    });
-    const runs = (thread.shellRuns ?? []).map((run) => ({ kind: "run" as const, at: Date.parse(run.at) || 0, run }));
-    return [...blocks, ...runs].sort((a, b) => a.at - b.at);
-  }, [turns, thread.shellRuns]);
+  const providers = useApp((s) => s.providers);
+  const costs = useMemo(
+    () => turnCosts(fold, [...models, ...routerPriceOptions(providers?.columns ?? [])]),
+    [fold.meta.calls, models, providers],
+  );
+  const echoes = useMemo(() => fold.echoes.filter((e) => e.disposition !== "queued"), [fold.echoes]);
+  // Turns, the commands MuseCodeIcon ran, and prompts still on their way out share one
+  // timeline: a command's output caused the prompt after it, and a fresh prompt sits
+  // under the previous reply until the turn's own prompt replaces it.
+  const timeline = useMemo(() => buildTimeline(turns, thread.shellRuns, fold.echoes), [turns, thread.shellRuns, fold.echoes]);
 
+  // Files the server kept for this thread, grouped by the turn they were sent with.
   const attachmentsByTurn = useMemo(() => {
     const map: Record<string, AttachmentView[]> = {};
     for (const file of thread.attachments ?? []) {
@@ -263,7 +261,7 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
               <p className="text-center text-xs text-subtle">Earlier turns are not shown. Open the session in Muse to see the full history.</p>
             ) : null}
             {sideOf ? <SideOriginRow parentId={sideOf} /> : null}
-            {thread.load === "loading" && empty ? <TranscriptSkeleton /> : null}
+            {thread.load === "loading" && empty ? <LoadingPanel /> : null}
             {timeline.map((entry) =>
               entry.kind === "turn" ? (
                 <TurnBlock
@@ -279,17 +277,25 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
                   cost={entry.turn.turnId ? (costs[entry.turn.turnId] ?? null) : null}
                   wake={wakes[entry.turn.key] ?? null}
                 />
-              ) : (
+              ) : entry.kind === "run" ? (
                 <ShellRunRow key={entry.run.id} run={entry.run} sessionId={props.sessionId} />
+              ) : (
+                <PendingPrompt key={`echo:${entry.echo.localId}`} echo={entry.echo} />
               ),
             )}
-            {echoes.map((echo) => (
-              <PendingPrompt key={echo.localId} echo={echo} />
-            ))}
             {thread.load === "error" ? <LoadError sessionId={props.sessionId} message={thread.error} /> : null}
             {empty && thread.load === "ready" ? <EmptyThread sessionId={props.sessionId} /> : null}
           </section>
         </div>
+        {(thread.load === "loading" && !empty) || (thread.load === "ready" && thread.syncing) ? (
+          <div className="pointer-events-none absolute inset-x-0 top-3 flex justify-center">
+            <span role="status" className="enter-up pointer-events-auto inline-flex h-8 items-center gap-2 rounded-full bg-raised px-3 text-xs font-medium text-muted shadow-pop">
+              <Spinner size={11} />
+              {thread.load === "ready" ? "Syncing…" : "Loading…"}
+              <LoadingBar className="w-24" />
+            </span>
+          </div>
+        ) : null}
         {!isAtBottom && !empty ? (
           <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
             <button
@@ -611,24 +617,6 @@ function ApplyReviewButton(props: { sessionId: string }) {
       </Button>
     </div>
   );
-}
-
-function parseTime(iso: string | undefined): number | null {
-  if (!iso) {
-    return null;
-  }
-  const time = Date.parse(iso);
-  return Number.isNaN(time) ? null : time;
-}
-
-/** When the prompt went in: its record time, or when its turn started. */
-function sentTime(turn: TurnView): number | null {
-  return parseTime(turn.prompt?.recordedAt) ?? turn.info?.startedAt ?? null;
-}
-
-/** When the turn finished: the live completion, or its reply's record time for history. */
-function completedTime(turn: TurnView): number | null {
-  return turn.info?.completedAt ?? parseTime(turn.final?.recordedAt) ?? parseTime(turn.entries[turn.entries.length - 1]?.recordedAt);
 }
 
 function Entry(props: { item: MspItem; gate?: Gate; answers: UserInputAnswer[] | null; sessionId?: string }) {
@@ -1316,17 +1304,13 @@ function EmptyThread(props: { sessionId: string }) {
   );
 }
 
-function TranscriptSkeleton() {
+/** What an empty thread shows while its transcript loads: explicit and centered, with a filling bar. */
+function LoadingPanel() {
   return (
-    <div className="flex flex-col gap-8" aria-busy="true" aria-label="Loading thread">
-      {[0, 1].map((i) => (
-        <div key={i} className="flex flex-col gap-3">
-          <div className="ml-auto h-10 w-[46%] rounded-2xl bg-hover" />
-          <div className="h-3 w-[30%] rounded bg-hover" />
-          <div className="h-3 w-[88%] rounded bg-hover" />
-          <div className="h-3 w-[72%] rounded bg-hover" />
-        </div>
-      ))}
+    <div role="status" aria-label="Loading thread" className="flex min-h-[40vh] flex-col items-center justify-center gap-3">
+      <Spinner size={20} className="text-accent-text" />
+      <p className="text-sm text-muted">Loading…</p>
+      <LoadingBar />
     </div>
   );
 }

@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "4.0.0",
+    "body": "### New\n\n- **Router traffic runs on the official OpenAI SDK.** Model probes and chat completions to LM Studio, OpenRouter and custom OpenAI-compatible endpoints now go through the maintained client: same requests, retries off, streams unbounded. Meta routing is untouched.\n- **Routers take env keys, overlays, costs and variants.** Provider keys can live in env vars; per-provider and per-model header/body overlays tune quirky gateways without code; models declare cost, limits and capabilities with unsupported tools refused up front instead of 502ing; and reasoning variants ride the picker as first-class rows. Enabling a router no longer wipes its key.\n- **Skills load lazily, approve changes and pull feeds.** Every send carries a short skill library with added/removed/changed deltas; folder skills record content hashes and ask again when one changes; remote skills ask once before ever applying; versioned skill feeds pull into a local cache from Settings; and a sample skill documents the format.\n\n### Fixed\n\n- **A sent message stays under the previous reply.** A prompt still on its way out used to render after the whole thread, so a running turn's Working line could paint above your just-sent message; pending prompts now sit in the timeline where they were written, and a turn that already shows its prompt never doubles it.\n- **Thread loads say they are loading.** Opening a thread shows a centered Loading indicator with a filling bar instead of a blank view, and a cached snapshot carries a Syncing strip until the fresh state lands, so the handoff never reads as a jump to nowhere."
+  },
+  {
     "version": "3.5.8",
     "body": "### Fixed\n\n- **A fresh plan reopens its panel.** Closing the plan card hid what was there, not what comes next: now every plan update brings the panel back on its own, so the new plan shows without clicking the restore icon."
   },

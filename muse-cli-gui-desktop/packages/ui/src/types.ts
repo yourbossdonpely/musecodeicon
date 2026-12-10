@@ -390,6 +390,8 @@ export interface SkillEntry {
   scope: string;
   /** `on`, or `user-invocable-only` for skills the model never loads by itself. */
   activation: string;
+  /** Content hash for folder skills; absent for skills the server cannot hash. */
+  hash?: string | null;
   /** What the skill expects after its name, when it says. */
   argumentHint?: string | null;
 }
@@ -459,6 +461,14 @@ export interface SkillFoldersView {
   /** Subfolders the shared folder holds, and whether the scan stopped at its cap before reading them all. */
   agentsTotal?: number;
   agentsTruncated?: boolean;
+}
+
+/** One remote skill feed, with the skills its last pull cached. */
+export interface SkillFeedView {
+  id: string;
+  url: string;
+  skills: Array<{ name: string; version: string }>;
+  pulledAt: number | null;
 }
 
 /** One MCP server from the user's own settings, as `muse mcp list` reports it. */
@@ -721,6 +731,16 @@ export type TranscriptSync =
 
 export type RouterKind = "lmstudio" | "openrouter" | "openai-compatible";
 
+/** Per-model override as Settings edits it. Mirrors the server shape; secrets never come back. */
+export interface ModelOverrideView {
+  headers?: Record<string, string>;
+  body?: Record<string, unknown>;
+  cost?: { input: number; output: number; cached: number; currency: string | null };
+  limits?: { context?: number; output?: number };
+  capabilities?: { tools?: boolean; temperature?: boolean; reasoning?: boolean };
+  variants?: { id: string; label: string; effort?: string; body?: Record<string, unknown> }[];
+}
+
 /** One saved OpenAI-compatible router, as Settings shows it. */
 export interface RouterView {
   id: string;
@@ -728,6 +748,13 @@ export interface RouterView {
   kind: RouterKind;
   baseUrl: string;
   enabled: boolean;
+  /** Env var names holding the key; the key itself never leaves the server. */
+  apiKeyEnv: string[];
+  /** Whether a key is saved. */
+  hasKey: boolean;
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+  modelOverrides: Record<string, ModelOverrideView>;
   /** Model ids the endpoint listed on its last successful probe. */
   models: string[];
   /** A saved profile whose endpoint has answered at least once. */
@@ -741,18 +768,31 @@ export interface RouterView {
   lastProbe: { ok: boolean; at: number; detail: string } | null;
 }
 
+/** One model in a picker column, enriched from the catalog and the router's overrides. */
+export interface PickerModel {
+  id: string;
+  description: string | null;
+  cost: { input: number; output: number; cached: number; currency: string | null } | null;
+  contextLimit: number | null;
+  outputLimit: number | null;
+  capabilities: { tools: boolean; temperature: boolean; reasoning: boolean };
+  variants: { id: string; label: string; effort: string | null }[];
+}
+
 /** One provider column in the model picker. */
 export interface PickerColumn {
   providerId: string;
   name: string;
   kind: RouterKind;
-  models: string[];
+  models: PickerModel[];
 }
 
 /** `/api/providers`: every router plus the picker's columns. */
 export interface ProvidersSnapshot {
   /** The active router, or null when Meta is the route. */
   activeId: string | null;
+  /** The selected model variant, or null when none is. */
+  activeVariant: { routerId: string; modelId: string; variantId: string } | null;
   routers: RouterView[];
   columns: PickerColumn[];
   /** What Muse resolves from settings.json, so the Meta column can say which model is the default. */

@@ -1,4 +1,4 @@
-import type { ContextUsage, ModelOption, MspItem } from "../types.js";
+import type { ContextUsage, ModelOption, MspItem, PickerColumn } from "../types.js";
 import { HIDDEN_KINDS, type CallUsage, type ThreadFold, type TurnInfo } from "./fold.js";
 import { diffStats, extractDiff, formatCompactTokens, formatTokensPerSecond, modelDisplayName } from "./format.js";
 
@@ -240,6 +240,34 @@ export function turnCost(fold: ThreadFold, turnId: string, models: readonly Mode
 }
 
 /** Every turn's cost, by turn id. */
+/**
+ * Router models as price entries, so router turns price like Meta ones. Unknown
+ * cache rates price as input (never under-reporting). Callers put Meta entries
+ * first so the catalog wins id clashes.
+ */
+export function routerPriceOptions(columns: readonly PickerColumn[]): ModelOption[] {
+  const out: ModelOption[] = [];
+  for (const column of columns) {
+    for (const model of column.models) {
+      if (!model.cost) {
+        continue;
+      }
+      out.push({
+        modelId: model.id,
+        displayLabel: model.id,
+        description: model.description,
+        isDefault: false,
+        isActive: false,
+        contextLimit: model.contextLimit,
+        outputLimit: model.outputLimit,
+        cost: { input: model.cost.input, output: model.cost.output, cached: model.cost.cached, currency: model.cost.currency },
+        contributor: false,
+      });
+    }
+  }
+  return out;
+}
+
 export function turnCosts(fold: ThreadFold, models: readonly ModelOption[]): Record<string, TurnCost> {
   const costs: Record<string, TurnCost> = {};
   for (const turnId of new Set(Object.values(fold.meta.calls).map((call) => call.turnId))) {

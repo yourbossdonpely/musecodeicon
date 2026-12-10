@@ -8,11 +8,11 @@ import type { VoiceLike } from "../../model/speech.js";
 import { modelDisplayName, modelHint } from "../../model/format.js";
 import type { MuseCodeIconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ReasoningEffort, RouterKind, RouterStatus } from "../../types.js";
+import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
-import { SkillFolderForm, SkillFolderRows } from "../skills/SkillsPanel.js";
+import { SkillFeedForm, SkillFeedRows, SkillFolderForm, SkillFolderRows } from "../skills/SkillsPanel.js";
 import { TopBar } from "../chrome.js";
 import { Button, IconButton, MOD, cn } from "../ui/primitives.js";
 
@@ -867,6 +867,15 @@ export function SettingsPage() {
             </div>
           </Row>
           <Row
+            label="Skill feeds"
+            description="Remote skill indexes, pulled into a local cache. Feed skills ask once before they ever apply."
+          >
+            <div className="flex w-full min-w-0 flex-col gap-2">
+              <SkillFeedRows />
+              <SkillFeedForm />
+            </div>
+          </Row>
+          <Row
             label="Apply matching skills"
             description="A plain prompt that reads like a folder skill sends with that skill's instructions, like an automatic /skill. Off leaves every prompt as typed."
           >
@@ -1158,6 +1167,12 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
   const [baseUrl, setBaseUrl] = useState("http://127.0.0.1:1234/v1");
   const [name, setName] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [envVars, setEnvVars] = useState("");
+  const [headersText, setHeadersText] = useState("");
+  const [bodyText, setBodyText] = useState("");
+  const [overridesText, setOverridesText] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [clearKey, setClearKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<RouterStatus | null>(null);
 
@@ -1166,22 +1181,82 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
   }, [controller]);
 
   const routers = providers?.routers ?? [];
+  const resetForm = () => {
+    setKind("lmstudio");
+    setBaseUrl("http://127.0.0.1:1234/v1");
+    setName("");
+    setApiKey("");
+    setEnvVars("");
+    setHeadersText("");
+    setBodyText("");
+    setOverridesText("");
+    setEditingId(null);
+    setClearKey(false);
+  };
+  const startEdit = (router: (typeof routers)[number]) => {
+    setEditingId(router.id);
+    setKind(router.kind);
+    setBaseUrl(router.baseUrl);
+    setName(router.name);
+    setApiKey("");
+    setEnvVars(router.apiKeyEnv.join(", "));
+    setHeadersText(Object.keys(router.headers).length > 0 ? JSON.stringify(router.headers, null, 1) : "");
+    setBodyText(Object.keys(router.body).length > 0 ? JSON.stringify(router.body, null, 1) : "");
+    setOverridesText(Object.keys(router.modelOverrides).length > 0 ? JSON.stringify(router.modelOverrides, null, 1) : "");
+    setClearKey(false);
+  };
+  const parseJsonField = (label: string, text: string): Record<string, unknown> | null => {
+    if (!text.trim()) {
+      return {};
+    }
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("not an object");
+      }
+      return parsed as Record<string, unknown>;
+    } catch {
+      controller.toast("error", `${label} is not valid JSON`, "Fix it or clear the field; nothing was saved.");
+      return null;
+    }
+  };
   const save = async () => {
+    const headers = parseJsonField("Headers", headersText);
+    if (!headers) {
+      return;
+    }
+    const body = parseJsonField("Body", bodyText);
+    if (!body) {
+      return;
+    }
+    const modelOverrides = parseJsonField("Model overrides", overridesText);
+    if (!modelOverrides) {
+      return;
+    }
     setSaving(true);
     try {
       await controller.saveProvider({
+        ...(editingId ? { id: editingId } : {}),
         kind,
         name: name.trim() || undefined,
         baseUrl: baseUrl.trim(),
-        apiKey: apiKey.trim() || undefined,
-        enabled: true,
+        ...(clearKey ? { apiKey: "" } : apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        apiKeyEnv: envVars
+          .split(",")
+          .map((v) => v.trim())
+          .filter((v) => v.length > 0),
+        headers: headers as Record<string, string>,
+        body,
+        modelOverrides: modelOverrides as Record<string, ModelOverrideView>,
+        enabled: editingId ? (routers.find((r) => r.id === editingId)?.enabled ?? true) : true,
       });
-      setApiKey("");
+      resetForm();
       setStatus(await controller.routerStatus());
     } finally {
       setSaving(false);
     }
   };
+  const editingRouter = editingId ? (routers.find((r) => r.id === editingId) ?? null) : null;
 
   return (
     <>
@@ -1216,7 +1291,7 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
           }
           description={`${router.baseUrl}${
             router.lastProbe ? ` — ${router.lastProbe.detail}` : " — not tested yet"
-          }`}
+          }${router.hasKey ? " · key saved" : router.apiKeyEnv.length > 0 ? ` · key from ${router.apiKeyEnv.join(", ")}` : " · no key"}`}
         >
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Toggle
@@ -1238,6 +1313,9 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
             <Button size="sm" variant="secondary" onClick={() => void controller.testProvider(router.id)}>
               Test
             </Button>
+            <Button size="sm" variant="secondary" onClick={() => startEdit(router)}>
+              Edit
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => void controller.removeProvider(router.id)}>
               <TrashIcon size={13} /> Remove
             </Button>
@@ -1245,7 +1323,7 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
         </Row>
       ))}
 
-      <Row label="Add a router" description="Any OpenAI-compatible endpoint. Local models are weaker at agentic tool use than Meta's.">
+      <Row label={editingRouter ? `Edit router ${editingRouter.name}` : "Add a router"} description="Any OpenAI-compatible endpoint. Local models are weaker at agentic tool use than Meta's.">
         <div className="flex w-full min-w-0 flex-col gap-1.5">
           <Pick
             value={kind}
@@ -1283,19 +1361,71 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
             type="password"
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
-            placeholder={kind === "lmstudio" ? "API key (leave empty for LM Studio)" : "API key"}
+            placeholder={kind === "lmstudio" ? "API key (leave empty for LM Studio)" : editingRouter?.hasKey ? "API key (saved — leave empty to keep)" : "API key"}
             aria-label="Router API key"
             autoComplete="off"
             spellCheck={false}
             className="h-7 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
           />
+          <input
+            type="text"
+            value={envVars}
+            onChange={(event) => setEnvVars(event.target.value)}
+            placeholder="Key env vars, comma-separated (e.g. EXPLABS_API_KEY)"
+            aria-label="Router key environment variables"
+            autoComplete="off"
+            spellCheck={false}
+            className="h-7 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+          />
           <p className="text-2xs text-subtle">
-            The key is written to this app&apos;s own providers.json, never to Muse&apos;s settings and never to a log.
+            The key is written to this app&apos;s own providers.json, never to Muse&apos;s settings and never to a log. Env vars are read when a request is sent; the explicit key wins when both exist.
+          </p>
+          {editingRouter?.hasKey ? (
+            <div>
+              <Button size="sm" variant="ghost" onClick={() => setClearKey((v) => !v)}>
+                {clearKey ? "Keep the saved key" : "Remove the saved key"}
+              </Button>
+            </div>
+          ) : null}
+          <textarea
+            value={headersText}
+            onChange={(event) => setHeadersText(event.target.value)}
+            placeholder={'Extra headers, JSON (e.g. {"X-Title": "My App"})'}
+            aria-label="Router extra headers JSON"
+            spellCheck={false}
+            rows={2}
+            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+          />
+          <textarea
+            value={bodyText}
+            onChange={(event) => setBodyText(event.target.value)}
+            placeholder={'Extra request body, JSON (e.g. {"reasoning_effort": "medium"})'}
+            aria-label="Router extra request body JSON"
+            spellCheck={false}
+            rows={2}
+            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+          />
+          <textarea
+            value={overridesText}
+            onChange={(event) => setOverridesText(event.target.value)}
+            placeholder={'Per-model overrides, JSON (e.g. {"o1": {"capabilities": {"tools": false}}})'}
+            aria-label="Router per-model overrides JSON"
+            spellCheck={false}
+            rows={3}
+            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+          />
+          <p className="text-2xs text-subtle">
+            Headers, body and overrides apply to every call through this router; per-model entries win. Never put secrets in them — use the key or env fields.
           </p>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" disabled={saving || !baseUrl.trim()} onClick={() => void save()}>
-              <PlusIcon size={13} /> {saving ? "Testing…" : "Add and test"}
+              <PlusIcon size={13} /> {saving ? "Testing…" : editingRouter ? "Save and test" : "Add and test"}
             </Button>
+            {editingRouter ? (
+              <Button size="sm" variant="ghost" onClick={resetForm}>
+                Cancel
+              </Button>
+            ) : null}
             {status?.lmStudio.available ? (
               <Button size="sm" variant="ghost" onClick={() => void controller.startLmStudio()}>
                 <ArrowClockwiseIcon size={13} /> Start LM Studio

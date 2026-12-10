@@ -305,4 +305,15 @@ describe("MuseCodeIconStore", () => {
     store.deleteSession("gone");
     assert.equal(store.readTranscriptCache("gone"), null);
   });
+
+  it("keeps remote skill feeds by id", () => {
+    const store = new MuseCodeIconStore();
+    after(() => store.close());
+    assert.deepEqual(store.getSkillFeeds(), []);
+    const feeds = store.setSkillFeeds([{ id: "abc123", url: "https://example.com/skills/index.json" }]);
+    assert.equal(feeds.length, 1);
+    assert.deepEqual(store.getSkillFeeds(), [{ id: "abc123", url: "https://example.com/skills/index.json" }]);
+    assert.deepEqual(store.setSkillFeeds([]), []);
+    assert.deepEqual(store.getSkillFeeds(), []);
+  });
 });

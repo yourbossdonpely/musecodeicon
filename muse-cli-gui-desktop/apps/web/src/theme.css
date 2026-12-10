@@ -428,6 +428,12 @@
     animation: musecodeicon-pixel 650ms ease-in-out infinite both;
   }
 
+  /* Loading bars fill left to right, then fade and fill again: progress with no known end. */
+  .load-fill {
+    transform-origin: left;
+    animation: musecodeicon-load-fill 1.6s ease-out infinite;
+  }
+
   /* A caret at the end of a reply that is still streaming (Beautiful UI StreamText). */
   .prose-musecodeicon.streaming > :last-child:is(p, h1, h2, h3, h4, blockquote)::after,
   .prose-musecodeicon.streaming > :is(ul, ol):last-child > li:last-child::after {
@@ -878,6 +884,21 @@
   }
 }
 
+@keyframes musecodeicon-load-fill {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  80% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row-active::after {
     display: none;
@@ -915,6 +936,10 @@
     animation: none;
     background: none;
     color: var(--fg-muted);
+  }
+  .load-fill {
+    animation: none;
+    transform: scaleX(0.5);
   }
   *,
   *::before,

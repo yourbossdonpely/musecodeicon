@@ -1,6 +1,6 @@
 {
   "name": "@musecodeicon/ui",
-  "version": "3.5.8",
+  "version": "4.0.0",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "description": "MuseCodeIcon shared React UI: sidebar, session view, approvals, composer, onboarding",

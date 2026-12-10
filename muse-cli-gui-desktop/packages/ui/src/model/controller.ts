@@ -11,6 +11,7 @@ import type {
   OutputRange,
   PolishMode,
   ProvidersSnapshot,
+  ModelOverrideView,
   RouterKind,
   RouterStatus,
   RouterView,
@@ -35,15 +36,20 @@ import { isSshPath } from "./paths.js";
 import { figmaMention, parseFigmaUrl } from "./figma.js";
 import {
   INIT_PROMPT,
+  SKILL_LIST_LIMIT,
   findModel,
   parseEffort,
   parseMode,
   parseSlash,
   resolveSlash,
   routeSkill,
+  skillListBlock,
+  skillListDelta,
+  skillListEntries,
   skillTurn,
   slashCommands,
   type ParsedSlash,
+  type SkillListEntry,
 } from "./slash.js";
 import {
   addEcho,
@@ -210,6 +216,7 @@ function blankThread(): ThreadState {
     attachments: [],
     shellRuns: [],
     stalled: false,
+    syncing: false,
   };
 }
 
@@ -711,9 +718,13 @@ export class MuseCodeIconController {
     id?: string;
     name?: string;
     kind: RouterKind;
-    baseUrl: string;
+    baseUrl?: string;
     apiKey?: string;
-    enabled: boolean;
+    apiKeyEnv?: string[];
+    headers?: Record<string, string>;
+    body?: Record<string, unknown>;
+    modelOverrides?: Record<string, ModelOverrideView>;
+    enabled?: boolean;
   }): Promise<RouterView | null> {
     try {
       const router = await this.client.saveProvider(input);
@@ -795,6 +806,47 @@ export class MuseCodeIconController {
         if (!switched) {
           return;
         }
+      }
+    }
+    // A plain pick drops any variant, so a stale one never shadows the model.
+    if (this.state.providers?.activeVariant) {
+      try {
+        const providers = await this.client.switchVariant(null);
+        this.update((s) => ({ ...s, providers }));
+      } catch (error) {
+        this.toast("error", "Could not clear the model variant", errorMessage(error));
+        return;
+      }
+    }
+    await this.setModel(modelId);
+  }
+
+  /**
+   * Picks a model variant: the router switches when needed, the variant arms on
+   * the server, a known effort becomes the standing level, and the model only
+   * follows once the switch succeeded.
+   */
+  async selectVariant(providerId: string, modelId: string, variantId: string, effort: string | null): Promise<void> {
+    if (providerId !== "meta") {
+      const active = this.state.providers?.activeId ?? null;
+      if (active !== providerId) {
+        const switched = await this.switchProvider(providerId);
+        if (!switched) {
+          return;
+        }
+      }
+    }
+    try {
+      const providers = await this.client.switchVariant(providerId === "meta" ? null : { routerId: providerId, modelId, variantId });
+      this.update((s) => ({ ...s, providers }));
+    } catch (error) {
+      this.toast("error", "Could not select that variant", errorMessage(error));
+      return;
+    }
+    if (effort !== null) {
+      const parsed = parseEffort(effort);
+      if (parsed !== undefined) {
+        this.setEffort(parsed);
       }
     }
     await this.setModel(modelId);
@@ -1018,7 +1070,7 @@ export class MuseCodeIconController {
   private async reloadThread(sessionId: string): Promise<void> {
     const existing = this.state.threads[sessionId];
     this.loading.set(sessionId, []);
-    this.setThread(sessionId, { ...(existing ?? blankThread()), load: "loading", error: null });
+    this.setThread(sessionId, { ...(existing ?? blankThread()), load: "loading", error: null, syncing: false });
     try {
       const load = await this.client.loadTranscript(sessionId);
       if (load.cached) {
@@ -1034,6 +1086,7 @@ export class MuseCodeIconController {
         ...(this.state.threads[sessionId] ?? blankThread()),
         load: "error",
         error: errorMessage(error),
+        syncing: false,
       });
     }
   }
@@ -1066,6 +1119,8 @@ export class MuseCodeIconController {
           shellRuns: load.shellRuns ?? [],
           // History moved the turn on, so the notice goes; a turn still running keeps it.
           stalled: wasStalled && fold.activeTurnId !== null,
+          // A fresh paint is never mid-sync; the cached path raises it after this.
+          syncing: false,
         },
       },
       sessions: load.session ? { ...s.sessions, [sessionId]: load.session } : s.sessions,
@@ -1083,6 +1138,8 @@ export class MuseCodeIconController {
    */
   private async convergeCachedThread(sessionId: string, load: TranscriptLoad): Promise<void> {
     this.commitThread(sessionId, load, [], null);
+    // The snapshot is up; say a sync is behind it until it lands or fails.
+    this.setSyncing(sessionId, true);
     try {
       const sync = await this.client.syncTranscript(sessionId, load.headCursor ?? null);
       const buffered = this.loading.get(sessionId) ?? [];
@@ -1094,6 +1151,7 @@ export class MuseCodeIconController {
         this.convergeThread(sessionId);
       }
     } finally {
+      this.setSyncing(sessionId, false);
       this.loading.delete(sessionId);
     }
   }
@@ -1449,10 +1507,12 @@ export class MuseCodeIconController {
     if (!options.raw) {
       // Matched synchronously, so an unmatched prompt reaches the send exactly as before.
       const match = this.matchSkill(bound, trimmed);
+      const library = this.skillLibraryBlock(bound);
+      const prefix = library.text ? `${library.text}\n\n` : "";
       if (match) {
         const auto = await this.applySkill(match, trimmed);
         if (auto) {
-          return this.deliver(auto.text, {
+          const ok = await this.deliver(prefix + auto.text, {
             steer: options.steer,
             queue: options.queue,
             attachments: files,
@@ -1462,11 +1522,30 @@ export class MuseCodeIconController {
             newThreadCwd: newCwd,
             echoId: options.echoId,
           });
+          if (ok) {
+            library.commit();
+          }
+          return ok;
         }
       }
+      const framing = modePromptPrefix(this.taskMode(bound));
+      const prompt = framing + trimmed + SUGGEST_SUFFIX;
+      const ok = await this.deliver(prefix + prompt, {
+        steer: options.steer,
+        queue: options.queue,
+        attachments: files,
+        previews: options.previews,
+        displayText: options.displayText ?? trimmed,
+        sessionId: bound ?? undefined,
+        newThreadCwd: newCwd,
+        echoId: options.echoId,
+      });
+      if (ok) {
+        library.commit();
+      }
+      return ok;
     }
-    const framing = options.raw ? "" : modePromptPrefix(this.taskMode(bound));
-    const prompt = options.raw ? trimmed : framing + trimmed + SUGGEST_SUFFIX;
+    const prompt = trimmed;
     return this.deliver(prompt, {
       steer: options.steer,
       queue: options.queue,
@@ -1648,6 +1727,9 @@ export class MuseCodeIconController {
    * The folder skill a plain prompt reads like, if routing is on and the workspace's catalog is
    * already loaded. Synchronous and fetch-free, so matching never delays or reorders a send.
    */
+  /** Library lists already sent per thread, so later sends carry only what changed. */
+  private lastSkillList = new Map<string, { entries: SkillListEntry[]; total: number }>();
+
   private matchSkill(sessionId: string | null, trimmed: string): { skill: SkillEntry; cwd: string } | null {
     if (!this.state.prefs.skillRouting) {
       return null;
@@ -1666,10 +1748,61 @@ export class MuseCodeIconController {
   }
 
   /**
+   * The skill library for one send: the full list the first time a thread sends,
+   * added/removed/rewritten lines after that, nothing when unchanged. New threads
+   * always get the full list — their model context is fresh — and nothing is
+   * recorded until the send succeeds, so a lifted send never suppresses the next.
+   */
+  private skillLibraryBlock(bound: string | null): { text: string; commit: () => void } {
+    const noop = { text: "", commit: () => undefined };
+    if (!this.state.prefs.skillRouting) {
+      return noop;
+    }
+    const route = this.state.route;
+    const cwd = bound ? (this.state.sessions[bound]?.cwd ?? null) : route.kind === "new" ? route.cwd : null;
+    if (!cwd) {
+      return noop;
+    }
+    const catalog = this.state.skills[cwd];
+    if (!catalog || catalog.status !== "ready") {
+      return noop;
+    }
+    const total = catalog.folders?.total ?? catalog.skills.length;
+    if (bound === null) {
+      return { text: skillListBlock(catalog.skills, total), commit: noop.commit };
+    }
+    const current = skillListEntries(catalog.skills).slice(0, SKILL_LIST_LIMIT);
+    const last = this.lastSkillList.get(bound);
+    const text = last ? skillListDelta(last.entries, last.total, current, total) : skillListBlock(catalog.skills, total);
+    return {
+      text,
+      commit: () => {
+        this.lastSkillList.set(bound, { entries: current, total });
+      },
+    };
+  }
+
+  /**
    * Sends a plain prompt with its matched skill's instructions, like an automatic /skill. A body
    * that fails to load falls through to the ordinary send instead of failing the prompt.
    */
   private async applySkill(match: { skill: SkillEntry; cwd: string }, trimmed: string): Promise<{ text: string; displayText: string } | null> {
+    const hash = match.skill.hash ?? null;
+    const remote = match.skill.scope === "remote";
+    const approved = this.state.prefs.approvedSkillVersions[match.skill.id];
+    if (hash && (remote || approved) && approved !== hash) {
+      const firstSight = remote && !approved;
+      this.toast(
+        "info",
+        firstSight ? `Approve remote skill: ${match.skill.displayName}` : `Skill ${match.skill.displayName} changed`,
+        firstSight ? "This skill came from a feed. Approve it once to let it apply." : "Approve the new version to apply it.",
+        { label: "Approve", run: () => this.approveSkillVersion(match.skill.id, hash) },
+      );
+      return null;
+    }
+    if (hash && !approved && !remote) {
+      this.approveSkillVersion(match.skill.id, hash);
+    }
     try {
       const body = await this.client.skillBody(match.cwd, match.skill.id);
       this.toast("info", `Applied skill: ${match.skill.displayName}`, "The prompt went with the skill's instructions.");
@@ -1677,6 +1810,11 @@ export class MuseCodeIconController {
     } catch {
       return null;
     }
+  }
+
+  /** Records a skill version as approved. Local first sight calls this silently. */
+  private approveSkillVersion(id: string, hash: string): void {
+    this.setPrefs({ approvedSkillVersions: { ...this.state.prefs.approvedSkillVersions, [id]: hash } });
   }
 
   /** The project a new thread starts in: the pinned one when a send captured it, else the live fallback chain. */
@@ -1773,6 +1911,7 @@ export class MuseCodeIconController {
             attachments: [],
             shellRuns: [],
             stalled: false,
+            syncing: false,
           },
         },
       }));
@@ -3788,6 +3927,55 @@ export class MuseCodeIconController {
     }
   }
 
+  /** Remote skill feeds, for the settings that manage them. */
+  async loadSkillFeeds(): Promise<void> {
+    try {
+      const feeds = await this.client.listSkillFeeds();
+      this.update((s) => ({ ...s, skillFeeds: feeds }));
+    } catch (error) {
+      this.toast("error", "Could not load skill feeds", errorMessage(error));
+    }
+  }
+
+  /** Adds a feed by index.json URL and pulls it now. */
+  async addSkillFeed(url: string): Promise<void> {
+    const clean = url.trim();
+    if (!clean) {
+      return;
+    }
+    try {
+      const feed = await this.client.addSkillFeed(clean);
+      this.update((s) => ({ ...s, skillFeeds: [...(s.skillFeeds ?? []).filter((f) => f.id !== feed.id), feed] }));
+      this.staleAllSkills();
+      this.toast("success", "Skill feed added", `${feed.skills.length} skill${feed.skills.length === 1 ? "" : "s"} pulled.`);
+    } catch (error) {
+      this.toast("error", "Could not add the skill feed", errorMessage(error));
+    }
+  }
+
+  /** Stops pulling a feed and drops its cache. */
+  async removeSkillFeed(id: string): Promise<void> {
+    try {
+      await this.client.removeSkillFeed(id);
+      this.update((s) => ({ ...s, skillFeeds: (s.skillFeeds ?? []).filter((feed) => feed.id !== id) }));
+      this.staleAllSkills();
+    } catch (error) {
+      this.toast("error", "Could not remove the skill feed", errorMessage(error));
+    }
+  }
+
+  /** Re-pulls a feed in place. */
+  async refreshSkillFeed(id: string): Promise<void> {
+    try {
+      const feed = await this.client.refreshSkillFeed(id);
+      this.update((s) => ({ ...s, skillFeeds: [...(s.skillFeeds ?? []).filter((f) => f.id !== id), feed] }));
+      this.staleAllSkills();
+      this.toast("success", "Skill feed refreshed", `${feed.skills.length} skill${feed.skills.length === 1 ? "" : "s"}.`);
+    } catch (error) {
+      this.toast("error", "Could not refresh the skill feed", errorMessage(error));
+    }
+  }
+
   /** The user's MCP servers, for the settings that manage them. */
   async loadMcpServers(): Promise<void> {
     try {
@@ -4940,6 +5128,16 @@ export class MuseCodeIconController {
 
   private setThread(sessionId: string, thread: ThreadState): void {
     this.update((s) => ({ ...s, threads: { ...s.threads, [sessionId]: thread } }));
+  }
+
+  private setSyncing(sessionId: string, syncing: boolean): void {
+    this.update((s) => {
+      const thread = s.threads[sessionId];
+      if (!thread || thread.syncing === syncing) {
+        return s;
+      }
+      return { ...s, threads: { ...s.threads, [sessionId]: { ...thread, syncing } } };
+    });
   }
 
   private patchFold(sessionId: string, fn: (fold: ThreadFold) => ThreadFold): void {

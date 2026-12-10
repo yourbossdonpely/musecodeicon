@@ -56,6 +56,15 @@ export function Shimmer(props: { children: ReactNode; className?: string }) {
   return <span className={cn("shimmer", props.className)}>{props.children}</span>;
 }
 
+/** An indeterminate filling bar for loads with no known end. Decorative; the label beside it carries the meaning. */
+export function LoadingBar(props: { className?: string }) {
+  return (
+    <span aria-hidden="true" className={cn("block h-1 w-40 overflow-hidden rounded-full bg-sunken", props.className)}>
+      <span className="load-fill block h-full w-full rounded-full bg-accent-text" />
+    </span>
+  );
+}
+
 type ButtonVariant = "primary" | "accent" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";
 

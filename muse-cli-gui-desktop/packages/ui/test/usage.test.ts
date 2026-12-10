@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseModelList } from "../src/client.js";
 import { applyEvents, emptyFold } from "../src/model/fold.js";
 import { formatElapsed, formatSpeed } from "../src/model/format.js";
-import { contextBreakdown, contextUsageOf, estimateTokens, lastTurnSpeed, sessionUsage, streamingSpeed, turnSpeed, turnSpeeds } from "../src/model/usage.js";
+import { contextBreakdown, contextUsageOf, estimateTokens, lastTurnSpeed, routerPriceOptions, sessionUsage, streamingSpeed, turnSpeed, turnSpeeds } from "../src/model/usage.js";
 import type { ModelOption, ViewEvent } from "../src/types.js";
 import { historyEvents, liveEvents, modelList } from "./fixtures/probe.js";
 
@@ -131,5 +131,43 @@ describe("estimateTokens", () => {
     assert.equal(estimateTokens("1234"), 1);
     assert.equal(estimateTokens("12345"), 2);
     assert.equal(estimateTokens("Fix the footer"), 4);
+  });
+});
+
+describe("routerPriceOptions", () => {
+  it("turns priced router models into price entries and skips the rest", () => {
+    const options = routerPriceOptions([
+      {
+        providerId: "r",
+        name: "R",
+        kind: "openai-compatible",
+        models: [
+          {
+            id: "o3",
+            description: null,
+            cost: { input: 2, output: 8, cached: 0.5, currency: null },
+            contextLimit: 200000,
+            outputLimit: 100000,
+            capabilities: { tools: true, temperature: true, reasoning: true },
+            variants: [],
+          },
+          {
+            id: "freebie",
+            description: null,
+            cost: null,
+            contextLimit: null,
+            outputLimit: null,
+            capabilities: { tools: true, temperature: true, reasoning: true },
+            variants: [],
+          },
+        ],
+      },
+    ]);
+    assert.deepEqual(
+      options.map((o) => o.modelId),
+      ["o3"],
+    );
+    assert.equal(options[0]?.cost?.cached, 0.5);
+    assert.equal(options[0]?.contextLimit, 200000);
   });
 });

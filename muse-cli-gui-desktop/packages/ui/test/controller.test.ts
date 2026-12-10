@@ -6,6 +6,7 @@ import type { AppUpdater, AvailableUpdate } from "../src/model/updates.js";
 import { buildTurns } from "../src/model/fold.js";
 import { ZOOM_MAX, ZOOM_MIN } from "../src/model/store.js";
 import type {
+  ModelOverrideView,
   ProvidersSnapshot,
   RouterKind,
   RouterView,
@@ -164,22 +165,38 @@ class FakeClient implements MuseCodeIconClient {
     return [];
   }
   /** Router providers: no routers here unless a test sets them. */
-  providers: ProvidersSnapshot = { activeId: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: null } };
+  providers: ProvidersSnapshot = { activeId: null, activeVariant: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: null } };
   async listProviders() {
     return this.providers;
   }
-  async saveProvider(input: { id?: string; name?: string; kind: RouterKind; baseUrl: string; apiKey?: string; enabled: boolean }): Promise<RouterView> {
+  async saveProvider(input: {
+    id?: string;
+    name?: string;
+    kind: RouterKind;
+    baseUrl?: string;
+    apiKey?: string;
+    apiKeyEnv?: string[];
+    headers?: Record<string, string>;
+    body?: Record<string, unknown>;
+    modelOverrides?: Record<string, ModelOverrideView>;
+    enabled?: boolean;
+  }): Promise<RouterView> {
     const router: RouterView = {
       id: input.id ?? "router",
       name: input.name ?? "Router",
       kind: input.kind,
-      baseUrl: input.baseUrl,
-      enabled: input.enabled,
+      baseUrl: input.baseUrl ?? "",
+      enabled: input.enabled ?? true,
+      apiKeyEnv: input.apiKeyEnv ?? [],
+      hasKey: !!input.apiKey,
+      headers: input.headers ?? {},
+      body: input.body ?? {},
+      modelOverrides: input.modelOverrides ?? {},
       models: ["m"],
       configured: true,
       healthy: true,
       active: false,
-      inPicker: input.enabled,
+      inPicker: input.enabled ?? true,
       lastProbe: { ok: true, at: 0, detail: "1 model available." },
     };
     this.providers = { ...this.providers, routers: [router] };
@@ -194,6 +211,12 @@ class FakeClient implements MuseCodeIconClient {
   }
   async refreshProviderModels() {
     return this.providers.routers[0]!;
+  }
+  switchedVariants: ({ routerId: string; modelId: string; variantId: string } | null)[] = [];
+  async switchVariant(variant: { routerId: string; modelId: string; variantId: string } | null) {
+    this.switchedVariants.push(variant);
+    this.providers = { ...this.providers, activeVariant: variant };
+    return this.providers;
   }
   async switchProvider(id: string | null) {
     this.providers = { ...this.providers, activeId: id };
@@ -401,6 +424,34 @@ class FakeClient implements MuseCodeIconClient {
     return this.figmaMetaValue ?? { title: `Design at ${url}`, author: "Figma", url };
   }
   skillFoldersView: import("../src/types.js").SkillFoldersView = { folders: [], agentsDir: "", agentsFound: false, agentsCount: 0 };
+  feeds: import("../src/types.js").SkillFeedView[] = [];
+  skillFeedsError: Error | null = null;
+  refreshedFeeds: string[] = [];
+  async listSkillFeeds() {
+    if (this.skillFeedsError) {
+      throw this.skillFeedsError;
+    }
+    return [...this.feeds];
+  }
+  async addSkillFeed(url: string) {
+    if (this.skillFeedsError) {
+      throw this.skillFeedsError;
+    }
+    const feed: import("../src/types.js").SkillFeedView = { id: `f${this.feeds.length}`, url, skills: [{ name: "x", version: "1" }], pulledAt: 1 };
+    this.feeds = [...this.feeds, feed];
+    return feed;
+  }
+  async removeSkillFeed(id: string) {
+    this.feeds = this.feeds.filter((feed) => feed.id !== id);
+  }
+  async refreshSkillFeed(id: string) {
+    this.refreshedFeeds.push(id);
+    const feed = this.feeds.find((entry) => entry.id === id);
+    if (!feed) {
+      throw new Error("no such feed");
+    }
+    return feed;
+  }
   skillFolderError: Error | null = null;
   async listSkillFolders() {
     if (this.skillFolderError) {
@@ -779,6 +830,38 @@ describe("MuseCodeIconController", () => {
     const { controller, stop } = await started(client);
     assert.deepEqual(client.syncCalls, ["cur-1"]);
     assert.equal(buildTurns(controller.store.get().threads["s1"]!.fold).length, 0);
+    stop();
+  });
+
+  it("marks syncing while a cached snapshot converges, then clears it", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.transcript = async () => load({ cached: true, headCursor: "cur-1", msp: null });
+    let resolveSync!: (value: import("../src/types.js").TranscriptSync) => void;
+    client.syncTranscript = () => new Promise((resolve) => (resolveSync = resolve));
+    const loading = controller.loadThread("s1");
+    await settle();
+    assert.equal(controller.store.get().threads["s1"]?.load, "ready");
+    assert.equal(controller.store.get().threads["s1"]?.syncing, true);
+    resolveSync({ status: "upToDate", activeTurnId: null, pending: { approvals: [], userInputs: [] } });
+    await loading;
+    await settle();
+    assert.equal(controller.store.get().threads["s1"]?.syncing, false);
+    stop();
+  });
+
+  it("clears syncing when the sync fails and keeps the snapshot", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.transcript = async () => load({ cached: true, headCursor: "cur-1", msp: null });
+    client.syncTranscript = async () => {
+      throw new Error("sync away");
+    };
+    await controller.loadThread("s1");
+    await settle();
+    const thread = controller.store.get().threads["s1"];
+    assert.equal(thread?.syncing, false);
+    assert.ok(thread!.fold.order.length > 0, "the painted snapshot stands");
     stop();
   });
 
@@ -4501,6 +4584,240 @@ describe("host banner", () => {
     client.handler?.({ type: "host", key: "k", state: "recovered", message: "Muse is reachable again." });
     assert.equal(controller.store.get().hostError, null);
     assert.equal(controller.store.get().toasts.length, toasts, "recovery clears silently");
+    stop();
+  });
+});
+
+describe("provider variants", () => {
+  function providersWithVariant(): ProvidersSnapshot {
+    return {
+      activeId: "r",
+      activeVariant: { routerId: "r", modelId: "o3", variantId: "high" },
+      routers: [],
+      columns: [
+        {
+          providerId: "r",
+          name: "R",
+          kind: "openai-compatible",
+          models: [
+            {
+              id: "o3",
+              description: null,
+              cost: null,
+              contextLimit: null,
+              outputLimit: null,
+              capabilities: { tools: true, temperature: true, reasoning: true },
+              variants: [{ id: "high", label: "High reasoning", effort: "high" }],
+            },
+          ],
+        },
+      ],
+      metaDefaults: { provider: "meta", model: null },
+    };
+  }
+
+  it("selects a variant, its effort and its model together", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.providers = providersWithVariant();
+    await controller.refreshProviders();
+    await controller.selectVariant("r", "o3", "high", "high");
+    assert.deepEqual(client.switchedVariants, [{ routerId: "r", modelId: "o3", variantId: "high" }]);
+    assert.equal(controller.store.get().prefs.effort, "high");
+    assert.equal(controller.store.get().prefs.defaultModelId, "o3");
+    assert.deepEqual(controller.store.get().providers?.activeVariant, { routerId: "r", modelId: "o3", variantId: "high" });
+    stop();
+  });
+
+  it("ignores an unknown variant effort and still selects", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.providers = providersWithVariant();
+    await controller.refreshProviders();
+    await controller.selectVariant("r", "o3", "high", "turbo-ultra");
+    assert.equal(controller.store.get().prefs.defaultModelId, "o3");
+    assert.notEqual(controller.store.get().prefs.effort, "turbo-ultra");
+    stop();
+  });
+
+  it("a plain model pick clears a stale variant", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.providers = providersWithVariant();
+    await controller.refreshProviders();
+    await controller.selectProviderModel("r", "o3");
+    assert.deepEqual(client.switchedVariants, [null]);
+    assert.equal(controller.store.get().providers?.activeVariant, null);
+    assert.equal(controller.store.get().prefs.defaultModelId, "o3");
+    stop();
+  });
+});
+
+describe("skill library list", () => {
+  const folder = (name: string, blurb: string): SkillEntry => ({
+    id: `folder:${name}`,
+    name,
+    displayName: name,
+    description: blurb,
+    shortDescription: blurb,
+    scope: "folder",
+    activation: "user-invocable-only",
+  });
+
+  it("prepends the library on the first send and stays quiet after", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "Build and run containers"), folder("python", "Write python code")];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.send("what is the capital of France");
+    const first = client.sent.at(-1)!;
+    assert.match(first.text, /<available_skills>/);
+    assert.match(first.text, /- docker: Build and run containers/);
+    assert.equal(first.displayText, "what is the capital of France");
+    await controller.send("and its population");
+    assert.ok(!client.sent.at(-1)?.text.includes("<available_skills"), "unchanged list stays out");
+    assert.ok(!client.sent.at(-1)?.text.includes("<available_skills_update>"));
+    stop();
+  });
+
+  it("sends only the delta when the library changes between sends", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "Build and run containers")];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.send("first question");
+    assert.match(client.sent.at(-1)?.text ?? "", /<available_skills>/);
+    client.skills = [folder("docker", "Build, run and ship containers"), folder("python", "Write python code")];
+    client.handler?.({ type: "msp", sessionId: "s1", method: "skill/changed", params: { sessionId: "s1" }, at: 1 });
+    await settle();
+    await settle();
+    await controller.send("second question");
+    const second = client.sent.at(-1)?.text ?? "";
+    assert.ok(!second.includes("<available_skills>"), "no full resend");
+    assert.match(second, /<available_skills_update>/);
+    assert.match(second, /\+ python: Write python code/);
+    assert.match(second, /~ docker: Build, run and ship containers/);
+    stop();
+  });
+
+  it("lists alongside an applied skill and skips everything when routing is off", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "Build and run containers")];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.send("rebuild the docker images");
+    const applied = client.sent.at(-1)?.text ?? "";
+    assert.match(applied, /<available_skills>/);
+    assert.match(applied, /<skill-body id="folder:docker">/);
+    controller.setPrefs({ skillRouting: false });
+    await controller.send("what is the capital of France");
+    const plain = client.sent.at(-1)?.text ?? "";
+    assert.ok(!plain.includes("<available_skills>"), "routing off sends nothing extra");
+    stop();
+  });
+
+  it("always lists fully on new threads, whose model context is fresh", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "Build and run containers")];
+    const { controller, stop } = await started(client, "");
+    controller.navigate({ kind: "new", cwd: "/work/app" });
+    await controller.loadSkills("/work/app");
+    await controller.send("first question");
+    assert.match(client.sent.at(-1)?.text ?? "", /<available_skills>/);
+    controller.navigate({ kind: "new", cwd: "/work/app" });
+    await controller.send("second question");
+    assert.match(client.sent.at(-1)?.text ?? "", /<available_skills>/, "a fresh thread is never a delta");
+    stop();
+  });
+});
+
+describe("skill version approvals", () => {
+  const folder = (name: string, hash: string | null, scope: SkillEntry["scope"] = "folder"): SkillEntry => ({
+    id: `${scope}:${name}`,
+    name,
+    displayName: name,
+    description: `${name} things`,
+    shortDescription: `${name} things`,
+    scope,
+    activation: "user-invocable-only",
+    hash,
+  });
+
+  it("auto-trusts a local skill on first sight and applies it", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "aaa")];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.send("rebuild the docker images");
+    assert.match(client.sent.at(-1)?.text ?? "", /<skill-body id="folder:docker">/);
+    assert.equal(controller.store.get().prefs.approvedSkillVersions["folder:docker"], "aaa");
+    stop();
+  });
+
+  it("skips a changed skill until its new version is approved", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("docker", "newhash")];
+    const { controller, stop } = await started(client);
+    controller.setPrefs({ approvedSkillVersions: { "folder:docker": "oldhash" } });
+    await controller.loadSkills("/work/app");
+    await controller.send("rebuild the docker images");
+    assert.ok(!client.sent.at(-1)?.text.includes("skill-body"), "unapproved change does not apply");
+    const toast = controller.store.get().toasts.at(-1)!;
+    assert.match(toast.title, /changed/);
+    assert.ok(toast.action, "approval rides the toast");
+    toast.action!.run();
+    assert.equal(controller.store.get().prefs.approvedSkillVersions["folder:docker"], "newhash");
+    await controller.send("rebuild the docker images");
+    assert.match(client.sent.at(-1)?.text ?? "", /<skill-body id="folder:docker">/);
+    stop();
+  });
+
+  it("asks once before a remote skill ever applies", async () => {
+    const client = new FakeClient();
+    client.skills = [folder("helper", "h1", "remote")];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.send("ask the helper skill");
+    assert.ok(!client.sent.at(-1)?.text.includes("skill-body"), "remote skills never auto-trust");
+    assert.match(controller.store.get().toasts.at(-1)?.title ?? "", /helper/);
+    stop();
+  });
+});
+
+describe("skill feeds", () => {
+  it("loads, adds and removes feeds, staling skill lists", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.loadSkillFeeds();
+    assert.deepEqual(controller.store.get().skillFeeds, []);
+    await controller.addSkillFeed("https://example.com/index.json");
+    assert.equal(controller.store.get().skillFeeds?.length, 1);
+    assert.match(controller.store.get().toasts.at(-1)?.title ?? "", /feed/i);
+    const id = controller.store.get().skillFeeds?.[0]?.id ?? "";
+    await controller.removeSkillFeed(id);
+    assert.deepEqual(controller.store.get().skillFeeds, []);
+    stop();
+  });
+
+  it("refreshes a feed in place", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    await controller.addSkillFeed("https://example.com/index.json");
+    const id = controller.store.get().skillFeeds?.[0]?.id ?? "";
+    await controller.refreshSkillFeed(id);
+    assert.deepEqual(client.refreshedFeeds, [id]);
+    assert.equal(controller.store.get().skillFeeds?.length, 1);
+    stop();
+  });
+
+  it("ignores blank urls and reports failures", async () => {
+    const client = new FakeClient();
+    client.skillFeedsError = new Error("down");
+    const { controller, stop } = await started(client);
+    await controller.addSkillFeed("   ");
+    assert.equal(controller.store.get().skillFeeds, null);
+    await controller.addSkillFeed("https://example.com/index.json");
+    assert.match(controller.store.get().toasts.at(-1)?.title ?? "", /Could not add/);
     stop();
   });
 });

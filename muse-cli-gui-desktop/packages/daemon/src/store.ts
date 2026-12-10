@@ -150,6 +150,12 @@ export interface FeedSettings {
   catchUp: boolean;
 }
 
+/** A remote skill feed: pulled content lives beside the index cache under the id. */
+export interface SkillFeedRef {
+  id: string;
+  url: string;
+}
+
 export const DEFAULT_FEED_SETTINGS: FeedSettings = { catchUp: false };
 
 function nowIso(): string {
@@ -496,6 +502,51 @@ export class MuseCodeIconStore {
     const next = [...new Set(folders.map((folder) => folder.trim()).filter((folder) => folder.length > 0))];
     this.db
       .prepare(`INSERT INTO settings (key, value) VALUES ('skill_folders', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+      .run(JSON.stringify(next));
+    return next;
+  }
+
+  /** Remote skill feeds by id; pulled content lives beside the index cache, keyed the same way. */
+  getSkillFeeds(): SkillFeedRef[] {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'skill_feeds'`).get() as Row | undefined;
+    if (!row) {
+      return [];
+    }
+    try {
+      const parsed = JSON.parse(String(row["value"])) as unknown;
+      if (!Array.isArray(parsed)) {
+        return [];
+      }
+      const seen = new Set<string>();
+      const feeds: SkillFeedRef[] = [];
+      for (const entry of parsed) {
+        const item = (entry ?? {}) as Record<string, unknown>;
+        if (typeof item["id"] !== "string" || !item["id"] || typeof item["url"] !== "string" || !item["url"] || seen.has(item["id"])) {
+          continue;
+        }
+        seen.add(item["id"]);
+        feeds.push({ id: item["id"], url: item["url"] });
+      }
+      return feeds;
+    } catch {
+      return [];
+    }
+  }
+
+  setSkillFeeds(feeds: SkillFeedRef[]): SkillFeedRef[] {
+    const seen = new Set<string>();
+    const next: SkillFeedRef[] = [];
+    for (const feed of feeds) {
+      const id = feed.id.trim();
+      const url = feed.url.trim();
+      if (!id || !url || seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      next.push({ id, url });
+    }
+    this.db
+      .prepare(`INSERT INTO settings (key, value) VALUES ('skill_feeds', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
       .run(JSON.stringify(next));
     return next;
   }

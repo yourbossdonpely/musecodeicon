@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, normalize, posix, resolve, sep, win32 } from "node:path";
 import type { Readable } from "node:stream";
 import { ProvidersService, ProviderError, type UpsertRouterInput } from "./providersService.js";
@@ -49,6 +49,7 @@ import { branchProblem, parseWorktreeList, worktreeDirName, type WorktreeEntry }
 import { isMcpName, parseMcpList, type McpServerView } from "./mcp.js";
 import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, searchProjectFiles, serveProjectFile, writeProjectFile } from "./files.js";
 import { SkillIndex, type SkillIndexStatus } from "./skillIndex.js";
+import { SkillFeedError, pullFeed, removeFeedCache, type FeedMeta } from "./skillFeeds.js";
 import { scanSkillFolder, scanSkillPage, type FolderSkill } from "./skills.js";
 import { PathError, createDirectory, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
 import {
@@ -814,6 +815,16 @@ export interface SkillView {
   activation: string;
   /** What the skill expects after its name, when it says. */
   argumentHint?: string | null;
+  /** Content hash for folder skills, so the client can spot a changed version. */
+  hash?: string | null;
+}
+
+/** One remote skill feed as Settings shows it. */
+export interface SkillFeedView {
+  id: string;
+  url: string;
+  skills: Array<{ name: string; version: string }>;
+  pulledAt: number | null;
 }
 
 /**
@@ -858,9 +869,10 @@ function folderSkillView(skill: FolderSkill): SkillView {
     displayName: skill.displayName,
     description: skill.description,
     shortDescription: skill.shortDescription,
-    scope: "folder",
+    scope: skill.feedId ? "remote" : "folder",
     // Muse never sees these files, so the client always inlines the body, like a user-invoked skill.
     activation: "user-invocable-only",
+    hash: skill.hash,
   };
 }
 
@@ -1942,6 +1954,63 @@ export class MuseCodeIconServer {
       this.json(res, 200, { ...(await this.skillFoldersView()), folders });
       return true;
     }
+    if (method === "GET" && path === "/api/skills/feeds") {
+      this.json(res, 200, { feeds: await this.skillFeedsView() });
+      return true;
+    }
+    if (method === "POST" && path === "/api/skills/feeds") {
+      const body = await this.readBody(req);
+      const feedUrl = typeof body["url"] === "string" ? body["url"].trim() : "";
+      if (!feedUrl) {
+        throw new HttpError(400, "Paste a feed index.json URL.");
+      }
+      try {
+        const pulled = await pullFeed(feedUrl, { cacheDir: this.feedCacheDir() });
+        const feeds = this.store.getSkillFeeds().filter((feed) => feed.id !== pulled.id);
+        feeds.push({ id: pulled.id, url: feedUrl });
+        this.store.setSkillFeeds(feeds);
+        this.skillCache.clear();
+        this.json(res, 200, { feed: await this.skillFeedView(pulled.id, feedUrl) });
+      } catch (error) {
+        if (error instanceof SkillFeedError) {
+          throw new HttpError(error.status, error.message);
+        }
+        throw error;
+      }
+      return true;
+    }
+    const feedRemove = path.match(/^\/api\/skills\/feeds\/([a-z0-9_-]{1,64})$/);
+    if (method === "DELETE" && feedRemove) {
+      const id = feedRemove[1] as string;
+      const feeds = this.store.getSkillFeeds();
+      if (!feeds.some((feed) => feed.id === id)) {
+        throw new HttpError(404, "No such feed.");
+      }
+      this.store.setSkillFeeds(feeds.filter((feed) => feed.id !== id));
+      await removeFeedCache(this.feedCacheDir(), id);
+      this.skillCache.clear();
+      this.json(res, 200, { removed: true });
+      return true;
+    }
+    const feedRefresh = path.match(/^\/api\/skills\/feeds\/([a-z0-9_-]{1,64})\/refresh$/);
+    if (method === "POST" && feedRefresh) {
+      const id = feedRefresh[1] as string;
+      const feed = this.store.getSkillFeeds().find((entry) => entry.id === id);
+      if (!feed) {
+        throw new HttpError(404, "No such feed.");
+      }
+      try {
+        await pullFeed(feed.url, { cacheDir: this.feedCacheDir() });
+      } catch (error) {
+        if (error instanceof SkillFeedError) {
+          throw new HttpError(error.status, error.message);
+        }
+        throw error;
+      }
+      this.skillCache.clear();
+      this.json(res, 200, { feed: await this.skillFeedView(id, feed.url) });
+      return true;
+    }
     if (method === "GET" && path === "/api/sessions") {
       const cwd = url.searchParams.get("cwd");
       const includeArchived = url.searchParams.get("archived") === "1";
@@ -2569,6 +2638,10 @@ export class MuseCodeIconServer {
           kind: body["kind"],
           baseUrl: body["baseUrl"],
           apiKey: body["apiKey"],
+          apiKeyEnv: body["apiKeyEnv"],
+          headers: body["headers"],
+          body: body["body"],
+          modelOverrides: body["modelOverrides"],
           enabled: body["enabled"],
         } satisfies UpsertRouterInput),
       );
@@ -2582,6 +2655,24 @@ export class MuseCodeIconServer {
         throw new HttpError(400, "Pass a router id, or null for Meta.");
       }
       this.json(res, 200, await providerRoute(() => this.providers.switchTo(target as string | null)));
+      return true;
+    }
+    if (method === "POST" && path === "/api/providers/variant") {
+      const body = await this.readBody(req);
+      const raw = body["variant"];
+      if (raw !== null && (typeof raw !== "object" || Array.isArray(raw))) {
+        throw new HttpError(400, "Pass a variant, or null to clear it.");
+      }
+      const item = (raw ?? {}) as Record<string, unknown>;
+      const variant =
+        raw === null
+          ? null
+          : {
+              routerId: String(item["routerId"] ?? ""),
+              modelId: String(item["modelId"] ?? ""),
+              variantId: String(item["variantId"] ?? ""),
+            };
+      this.json(res, 200, await providerRoute(() => this.providers.switchVariant(variant)));
       return true;
     }
     const providerAction = path.match(/^\/api\/providers\/([a-z0-9_-]{1,64})\/(test|models)$/);
@@ -3176,6 +3267,33 @@ export class MuseCodeIconServer {
     return [join(home, ".agents", "skills"), ...this.store.getSkillFolders()];
   }
 
+  /** Where pulled feeds live; memory-mode servers share a refreshable tmp cache. */
+  private feedCacheDir(): string {
+    return this.options.dataDir === ":memory:" ? join(tmpdir(), "musecodeicon-feeds") : join(this.options.dataDir, "skills", "feeds");
+  }
+
+  private async skillFeedView(id: string, url: string): Promise<SkillFeedView> {
+    try {
+      const meta = JSON.parse(await readFile(join(this.feedCacheDir(), `${id}.json`), "utf8")) as FeedMeta;
+      return {
+        id,
+        url,
+        skills: Array.isArray(meta.skills) ? meta.skills.filter((s): s is { name: string; version: string } => typeof s?.name === "string") : [],
+        pulledAt: typeof meta.pulledAt === "number" ? meta.pulledAt : null,
+      };
+    } catch {
+      return { id, url, skills: [], pulledAt: null };
+    }
+  }
+
+  private async skillFeedsView(): Promise<SkillFeedView[]> {
+    const out: SkillFeedView[] = [];
+    for (const feed of this.store.getSkillFeeds()) {
+      out.push(await this.skillFeedView(feed.id, feed.url));
+    }
+    return out;
+  }
+
   /** The skill index, made on first use: reading 46,000 folders is only worth it once someone searches. */
   private skillIndexer(): SkillIndex {
     this.skillIndex ??= new SkillIndex({
@@ -3192,7 +3310,23 @@ export class MuseCodeIconServer {
   private async findFolderSkill(reference: string): Promise<FolderSkill | null> {
     const index = this.skillIndexer();
     void index.ensure().catch(() => undefined);
-    return index.find(reference);
+    return (await index.find(reference)) ?? (await this.findFeedSkill(reference));
+  }
+
+  /** Feed skills live outside the whole-folder index; their caches are small enough to scan on lookup. */
+  private async findFeedSkill(reference: string): Promise<FolderSkill | null> {
+    const wanted = reference.trim().toLowerCase().replace(/^(folder|remote):/, "");
+    if (!wanted) {
+      return null;
+    }
+    for (const feed of this.store.getSkillFeeds()) {
+      const scanned = await scanSkillFolder(join(this.feedCacheDir(), feed.id), undefined, feed.id);
+      const found = scanned.skills.find((skill) => skill.name.toLowerCase() === wanted || skill.displayName.toLowerCase() === wanted);
+      if (found) {
+        return found;
+      }
+    }
+    return null;
   }
 
   /** The skills settings page's data: kept folders plus what the shared agents folder holds. */
@@ -3224,27 +3358,40 @@ export class MuseCodeIconServer {
     const skills: SkillView[] = [];
     const paths = new Map<string, string>();
     const scan: SkillFolderScan = { scanned: 0, total: 0, truncated: false };
+    const keep = (found: FolderSkill): void => {
+      if (known.has(found.name.toLowerCase()) || paths.has(found.id)) {
+        return;
+      }
+      known.add(found.name.toLowerCase());
+      skills.push({
+        id: found.id,
+        name: found.name,
+        displayName: found.displayName,
+        description: found.description,
+        shortDescription: found.shortDescription,
+        scope: found.feedId ? "remote" : "folder",
+        // Muse never sees these files, so the client always inlines the body, like a user-invoked skill.
+        activation: "user-invocable-only",
+        hash: found.hash,
+      });
+      paths.set(found.id, found.path);
+    };
     for (const dir of this.skillScanDirs()) {
       const scanned = await scanSkillFolder(dir);
       scan.total += scanned.entries;
       scan.truncated = scan.truncated || scanned.truncated;
       scan.scanned += scanned.skills.length;
       for (const found of scanned.skills) {
-        if (known.has(found.name.toLowerCase()) || paths.has(found.id)) {
-          continue;
-        }
-        known.add(found.name.toLowerCase());
-        skills.push({
-          id: found.id,
-          name: found.name,
-          displayName: found.displayName,
-          description: found.description,
-          shortDescription: found.shortDescription,
-          scope: "folder",
-          // Muse never sees these files, so the client always inlines the body, like a user-invoked skill.
-          activation: "user-invocable-only",
-        });
-        paths.set(found.id, found.path);
+        keep(found);
+      }
+    }
+    // Pulled feeds join after local folders, so a local skill always wins a name clash.
+    for (const feed of this.store.getSkillFeeds()) {
+      const scanned = await scanSkillFolder(join(this.feedCacheDir(), feed.id), undefined, feed.id);
+      scan.total += scanned.entries;
+      scan.scanned += scanned.skills.length;
+      for (const found of scanned.skills) {
+        keep(found);
       }
     }
     return { skills, paths, scan };
@@ -3353,8 +3500,8 @@ export class MuseCodeIconServer {
     if (!path) {
       throw new HttpError(404, "Muse does not list that skill for this workspace.");
     }
-    if (id.startsWith("folder:")) {
-      // Scanned folders live on this machine, so the file reads directly, on every runtime.
+    if (id.startsWith("folder:") || id.startsWith("remote:")) {
+      // Scanned folders and the feed cache live on this machine, so the file reads directly, on every runtime.
       const body = stripFrontmatter(await readFile(path, "utf8").catch(() => ""));
       if (!body) {
         throw new HttpError(502, "Could not read that skill's instructions.");

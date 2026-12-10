@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { firstSentence, parseFrontmatter, type FolderSkill } from "./skills.js";
 
 /** Bumped when the cached shape changes, so an old file is rebuilt rather than misread. */
-const INDEX_VERSION = 2;
+const INDEX_VERSION = 3;
 /**
  * How long a cached index may go without a full content refresh.
  *
@@ -389,6 +389,8 @@ async function readSkillFile(file: string, folder: string): Promise<FolderSkill 
       description,
       shortDescription: firstSentence(description),
       path: file,
+      hash: createHash("sha256").update(text, "utf8").digest("hex"),
+      feedId: null,
     };
   } catch {
     return null;

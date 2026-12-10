@@ -3,7 +3,7 @@ import { useApp, useController } from "../../app/context.js";
 import { errorMessage } from "../../client.js";
 import { seedTone } from "../../model/fileicons.js";
 import type { SkillEntry, SkillSearchView } from "../../types.js";
-import { PuzzlePieceIcon, TrashIcon } from "../ui/icons.js";
+import { ArrowClockwiseIcon, PuzzlePieceIcon, TrashIcon } from "../ui/icons.js";
 import { Button, cn } from "../ui/primitives.js";
 
 /** One more folder of skills to keep, by typed path. The server refuses what is not a folder. */
@@ -87,6 +87,110 @@ export function SkillFolderRows() {
             aria-label={`Remove ${folder}`}
             title="Stop scanning this folder"
             onClick={() => void controller.removeSkillFolder(folder)}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-fg"
+          >
+            <TrashIcon size={13} />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One more remote skill feed, by index.json URL. The server pulls it before saving. */
+export function SkillFeedForm() {
+  const controller = useController();
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const add = async () => {
+    const clean = url.trim();
+    if (!clean || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      await controller.addSkillFeed(clean);
+      setUrl("");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex min-w-0 items-center gap-1.5">
+      <input
+        type="url"
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            void add();
+          }
+        }}
+        placeholder="https://example.com/skills/index.json"
+        aria-label="Skill feed index URL"
+        spellCheck={false}
+        className="h-7 min-w-0 flex-1 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+      />
+      <Button size="sm" variant="secondary" disabled={!url.trim() || busy} onClick={() => void add()}>
+        {busy ? "Pulling…" : "Add"}
+      </Button>
+    </div>
+  );
+}
+
+/** Pulled feeds with refresh and remove buttons. Feed skills need one approval before they apply. */
+export function SkillFeedRows() {
+  const controller = useController();
+  const feeds = useApp((s) => s.skillFeeds);
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => {
+    if (feeds === null) {
+      void controller.loadSkillFeeds().catch(() => undefined);
+    }
+  }, [controller, feeds]);
+  if (!feeds) {
+    return <p className="text-xs text-subtle">Loading…</p>;
+  }
+  if (feeds.length === 0) {
+    return <p className="text-xs text-subtle">No feeds yet. Remote skills ask once before they ever apply.</p>;
+  }
+  const refresh = async (id: string) => {
+    if (busy) {
+      return;
+    }
+    setBusy(id);
+    try {
+      await controller.refreshSkillFeed(id);
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="flex w-full flex-col gap-1">
+      {feeds.map((feed) => (
+        <div key={feed.id} className="group flex items-center gap-2 text-xs">
+          <PuzzlePieceIcon size={13} className={cn("shrink-0", seedTone(feed.id))} />
+          <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg" title={feed.url}>
+            {feed.url}
+          </span>
+          <span className="shrink-0 tabular-nums text-2xs text-subtle">
+            {feed.skills.length} skill{feed.skills.length === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            aria-label={`Refresh ${feed.url}`}
+            title="Re-pull this feed"
+            disabled={busy !== null}
+            onClick={() => void refresh(feed.id)}
+            className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-fg disabled:opacity-40"
+          >
+            <ArrowClockwiseIcon size={13} />
+          </button>
+          <button
+            type="button"
+            aria-label={`Remove ${feed.url}`}
+            title="Stop pulling this feed"
+            onClick={() => void controller.removeSkillFeed(feed.id)}
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-subtle transition-colors hover:bg-hover hover:text-fg"
           >
             <TrashIcon size={13} />

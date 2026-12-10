@@ -22,6 +22,7 @@ import type {
   SessionSummary,
   SkillCatalog,
   SkillEntry,
+  SkillFeedView,
   SkillFoldersView,
   SkillIndexStatusView,
   SkillPageView,
@@ -35,7 +36,9 @@ import type {
   WorkflowAction,
   WorktreeView,
   YoloSettings,
+  ModelOverrideView,
   PickerColumn,
+  PickerModel,
   ProvidersSnapshot,
   RouterKind,
   RouterStatus,
@@ -133,7 +136,18 @@ export interface MuseCodeIconClient {
   /** Every saved router plus the model picker's per-provider columns. */
   listProviders(): Promise<ProvidersSnapshot>;
   /** Saves a router and probes it; the answer is the router as Settings now shows it. */
-  saveProvider(input: { id?: string; name?: string; kind: RouterKind; baseUrl: string; apiKey?: string; enabled: boolean }): Promise<RouterView>;
+  saveProvider(input: {
+    id?: string;
+    name?: string;
+    kind: RouterKind;
+    baseUrl?: string;
+    apiKey?: string;
+    apiKeyEnv?: string[];
+    headers?: Record<string, string>;
+    body?: Record<string, unknown>;
+    modelOverrides?: Record<string, ModelOverrideView>;
+    enabled?: boolean;
+  }): Promise<RouterView>;
   /** Forgets a router; it leaves the picker immediately. */
   removeProvider(id: string): Promise<ProvidersSnapshot>;
   /** Re-probes a router and caches its models. */
@@ -142,6 +156,8 @@ export interface MuseCodeIconClient {
   refreshProviderModels(id: string): Promise<RouterView>;
   /** Routes threads through a router, or back to Meta with null. */
   switchProvider(id: string | null): Promise<ProvidersSnapshot>;
+  /** Selects a model variant, or clears the selection with null. */
+  switchVariant(variant: { routerId: string; modelId: string; variantId: string } | null): Promise<ProvidersSnapshot>;
   /** Adapter and LM Studio health. */
   routerStatus(): Promise<RouterStatus>;
   /** Cold-starts LM Studio (and loads a model when one is named). */
@@ -254,6 +270,14 @@ export interface MuseCodeIconClient {
   addSkillFolder(path: string): Promise<SkillFoldersView>;
   /** Stops scanning a skill folder. */
   removeSkillFolder(path: string): Promise<SkillFoldersView>;
+  /** Remote skill feeds. */
+  listSkillFeeds(): Promise<SkillFeedView[]>;
+  /** Adds a feed by index.json URL and pulls it now; refused for bad urls and failed pulls. */
+  addSkillFeed(url: string): Promise<SkillFeedView>;
+  /** Stops pulling a feed and drops its cache. */
+  removeSkillFeed(id: string): Promise<void>;
+  /** Re-pulls a feed in place. */
+  refreshSkillFeed(id: string): Promise<SkillFeedView>;
   /** The user's MCP servers. */
   listMcpServers(): Promise<McpServerView[]>;
   /** Adds an MCP server to user settings: a URL, or a command with arguments. */
@@ -340,9 +364,7 @@ export function parseProviders(value: unknown): ProvidersSnapshot {
     if (typeof column["providerId"] !== "string") {
       return [];
     }
-    const models = Array.isArray(column["models"])
-      ? column["models"].filter((m): m is string => typeof m === "string")
-      : [];
+    const models: PickerModel[] = Array.isArray(column["models"]) ? column["models"].flatMap((m) => parsePickerModel(m)) : [];
     if (models.length === 0) {
       return [];
     }
@@ -354,8 +376,14 @@ export function parseProviders(value: unknown): ProvidersSnapshot {
     }];
   });
   const meta = (root["metaDefaults"] ?? {}) as Record<string, unknown>;
+  const rawVariant = (root["activeVariant"] ?? {}) as Record<string, unknown>;
+  const activeVariant =
+    typeof rawVariant["routerId"] === "string" && typeof rawVariant["modelId"] === "string" && typeof rawVariant["variantId"] === "string"
+      ? { routerId: rawVariant["routerId"], modelId: rawVariant["modelId"], variantId: rawVariant["variantId"] }
+      : null;
   return {
     activeId: typeof root["activeId"] === "string" ? root["activeId"] : null,
+    activeVariant,
     routers,
     columns,
     metaDefaults: {
@@ -363,6 +391,99 @@ export function parseProviders(value: unknown): ProvidersSnapshot {
       model: typeof meta["model"] === "string" ? meta["model"] : null,
     },
   };
+}
+
+function parsePickerModel(value: unknown): PickerModel[] {
+  if (typeof value === "string") {
+    return [{ id: value, description: null, cost: null, contextLimit: null, outputLimit: null, capabilities: { tools: true, temperature: true, reasoning: true }, variants: [] }];
+  }
+  const model = (value ?? {}) as Record<string, unknown>;
+  if (typeof model["id"] !== "string") {
+    return [];
+  }
+  const caps = (model["capabilities"] ?? {}) as Record<string, unknown>;
+  const variants = Array.isArray(model["variants"]) ? model["variants"] : [];
+  return [{
+    id: model["id"],
+    description: typeof model["description"] === "string" ? model["description"] : null,
+    cost: parseCost(model["cost"]),
+    contextLimit: typeof model["contextLimit"] === "number" ? model["contextLimit"] : null,
+    outputLimit: typeof model["outputLimit"] === "number" ? model["outputLimit"] : null,
+    capabilities: {
+      tools: caps["tools"] !== false,
+      temperature: caps["temperature"] !== false,
+      reasoning: caps["reasoning"] !== false,
+    },
+    variants: variants.flatMap((entry) => {
+      const item = (entry ?? {}) as Record<string, unknown>;
+      if (typeof item["id"] !== "string" || typeof item["label"] !== "string") {
+        return [];
+      }
+      return [{ id: item["id"], label: item["label"], effort: typeof item["effort"] === "string" ? item["effort"] : null }];
+    }),
+  }];
+}
+
+function parseOverride(value: unknown): ModelOverrideView | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const item = value as Record<string, unknown>;
+  const headers = item["headers"];
+  const out: ModelOverrideView = {};
+  if (headers && typeof headers === "object" && !Array.isArray(headers)) {
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+      if (typeof v === "string") {
+        clean[k] = v;
+      }
+    }
+    if (Object.keys(clean).length > 0) {
+      out.headers = clean;
+    }
+  }
+  if (item["body"] && typeof item["body"] === "object" && !Array.isArray(item["body"])) {
+    out.body = (item["body"] ?? {}) as Record<string, unknown>;
+  }
+  const cost = parseCost(item["cost"]);
+  if (cost) {
+    out.cost = { ...cost };
+  }
+  const limits = (item["limits"] ?? {}) as Record<string, unknown>;
+  if (typeof limits["context"] === "number" || typeof limits["output"] === "number") {
+    out.limits = {
+      ...(typeof limits["context"] === "number" ? { context: limits["context"] } : {}),
+      ...(typeof limits["output"] === "number" ? { output: limits["output"] } : {}),
+    };
+  }
+  const caps = (item["capabilities"] ?? {}) as Record<string, unknown>;
+  const capabilities: NonNullable<ModelOverrideView["capabilities"]> = {};
+  for (const key of ["tools", "temperature", "reasoning"] as const) {
+    if (typeof caps[key] === "boolean") {
+      capabilities[key] = caps[key];
+    }
+  }
+  if (Object.keys(capabilities).length > 0) {
+    out.capabilities = capabilities;
+  }
+  if (Array.isArray(item["variants"])) {
+    const variants = (item["variants"] as unknown[]).flatMap((entry) => {
+      const v = (entry ?? {}) as Record<string, unknown>;
+      if (typeof v["id"] !== "string" || typeof v["label"] !== "string") {
+        return [];
+      }
+      return [{
+        id: v["id"],
+        label: v["label"],
+        ...(typeof v["effort"] === "string" ? { effort: v["effort"] } : {}),
+        ...(v["body"] && typeof v["body"] === "object" && !Array.isArray(v["body"]) ? { body: v["body"] as Record<string, unknown> } : {}),
+      }];
+    });
+    if (variants.length > 0) {
+      out.variants = variants;
+    }
+  }
+  return out;
 }
 
 /** Parse one router; null when it has no id. */
@@ -380,12 +501,36 @@ export function parseRouter(value: unknown): RouterView | null {
           detail: typeof (probe as Record<string, unknown>)["detail"] === "string" ? ((probe as Record<string, unknown>)["detail"] as string) : "",
         }
       : null;
+  const overrides = router["modelOverrides"];
+  const modelOverrides: Record<string, ModelOverrideView> = {};
+  if (overrides && typeof overrides === "object" && !Array.isArray(overrides)) {
+    for (const [id, entry] of Object.entries(overrides as Record<string, unknown>)) {
+      const parsed = parseOverride(entry);
+      if (parsed && Object.keys(parsed).length > 0) {
+        modelOverrides[id] = parsed;
+      }
+    }
+  }
+  const headers = router["headers"];
+  const cleanHeaders: Record<string, string> = {};
+  if (headers && typeof headers === "object" && !Array.isArray(headers)) {
+    for (const [k, v] of Object.entries(headers as Record<string, unknown>)) {
+      if (typeof v === "string") {
+        cleanHeaders[k] = v;
+      }
+    }
+  }
   return {
     id: router["id"],
     name: typeof router["name"] === "string" ? router["name"] : router["id"],
     kind: (typeof router["kind"] === "string" ? router["kind"] : "openai-compatible") as RouterKind,
     baseUrl: typeof router["baseUrl"] === "string" ? router["baseUrl"] : "",
     enabled: router["enabled"] === true,
+    apiKeyEnv: Array.isArray(router["apiKeyEnv"]) ? router["apiKeyEnv"].filter((v): v is string => typeof v === "string") : [],
+    hasKey: router["hasKey"] === true,
+    headers: cleanHeaders,
+    body: router["body"] && typeof router["body"] === "object" && !Array.isArray(router["body"]) ? (router["body"] as Record<string, unknown>) : {},
+    modelOverrides,
     models: Array.isArray(router["models"]) ? router["models"].filter((m): m is string => typeof m === "string") : [],
     configured: router["configured"] === true,
     healthy: router["healthy"] === true,

@@ -1,5 +1,11 @@
+import { createHash } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+
+/** Content hash of a SKILL.md, so the client can tell a changed skill from an approved one. */
+export function skillHash(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
 
 /** One skill found by scanning a folder: every subfolder holding a SKILL.md. */
 export interface FolderSkill {
@@ -11,6 +17,10 @@ export interface FolderSkill {
   shortDescription: string | null;
   /** Absolute path of the SKILL.md; stays on the server, used to load the body. */
   path: string;
+  /** sha256 of the SKILL.md as scanned; null when the body could not be read. */
+  hash: string | null;
+  /** Feed id when pulled from a remote feed, else null for local folders. */
+  feedId: string | null;
 }
 
 /** A SKILL.md's YAML frontmatter, one `key: value` per line; quotes stripped, nothing else parsed. */
@@ -130,6 +140,8 @@ export async function scanSkillPage(
       description,
       shortDescription: firstSentence(description),
       path: file,
+      hash: skillHash(text),
+      feedId: null,
     });
   }
   return {
@@ -172,7 +184,7 @@ export interface SkillScan {
  * reports what it read and whether it stopped early rather than leaving a short count to look exact.
  * `limit` exists so tests can exercise truncation without building a thousand folders.
  */
-export async function scanSkillFolder(dir: string, limit: number = MAX_FOLDER_SKILLS): Promise<SkillScan> {
+export async function scanSkillFolder(dir: string, limit: number = MAX_FOLDER_SKILLS, feedId: string | null = null): Promise<SkillScan> {
   let entries: string[];
   try {
     entries = await readdir(dir);
@@ -207,12 +219,14 @@ export async function scanSkillFolder(dir: string, limit: number = MAX_FOLDER_SK
     const name = data["name"]?.trim() || entry;
     const description = data["description"]?.trim() || body.split("\n").map((line) => line.trim()).find((line) => line.length > 0) || "";
     found.push({
-      id: `folder:${entry}`,
+      id: `${feedId ? "remote" : "folder"}:${entry}`,
       name,
       displayName: name,
       description,
       shortDescription: firstSentence(description),
       path: file,
+      hash: skillHash(text),
+      feedId,
     });
   }
   return { skills: found, entries: visible.length, truncated };

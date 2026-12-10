@@ -12,12 +12,21 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import OpenAI, { APIError } from "openai";
+import { resolveModel, type ModelOverride } from "./modelCatalog.js";
+import { apiStatusOf, routerClient } from "./routerClient.js";
 
 /** Just enough of a router to forward to. */
 export interface AdapterTarget {
   providerId: string;
   baseUrl: string;
   apiKey: string | null;
+  apiKeyEnv: string[];
+  headers: Record<string, string>;
+  body: Record<string, unknown>;
+  modelOverrides: Record<string, ModelOverride>;
+  /** The selected variant, applied only when the request names its model. */
+  activeVariant: { modelId: string; variantId: string } | null;
   /** Upstream model id used when the request names one we do not know. */
   fallbackModel: string;
   /** Model ids this router advertises, so a known id is passed through as-is. */
@@ -159,6 +168,23 @@ export function resolveUpstreamModel(requested: unknown, target: AdapterTarget):
     return stripped;
   }
   return target.fallbackModel || target.models[0] || wanted;
+}
+
+/**
+ * Overlay body with the routing and protocol fields removed. Overlays extend a
+ * request (reasoning effort, vendor flags); they can never hijack which model
+ * answers it or how the answer streams back.
+ */
+const PROTECTED_BODY_FIELDS = new Set(["model", "messages", "stream", "tools", "tool_choice", "max_tokens"]);
+
+function strippedOverlayBody(body: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(body)) {
+    if (!PROTECTED_BODY_FIELDS.has(key)) {
+      out[key] = value;
+    }
+  }
+  return out;
 }
 
 // ---- SSE writing ---------------------------------------------------------
@@ -338,42 +364,58 @@ export class ProviderAdapter {
     const model = resolveUpstreamModel(body["model"], target);
     const tools = toChatTools(body["tools"]);
     const messages = toChatMessages(body);
-    const upstreamBody: Record<string, unknown> = { model, messages, stream: true };
-    if (tools.length > 0) {
-      upstreamBody["tools"] = tools;
-      upstreamBody["tool_choice"] = "auto";
-    }
-    const maxOut = body["max_output_tokens"];
-    if (typeof maxOut === "number" && maxOut > 0) {
-      upstreamBody["max_tokens"] = Math.min(maxOut, 8192);
-    }
-    this.options.onTurn?.({ model, streaming: true, toolCount: tools.length });
-
-    let upstream: Response;
-    try {
-      const headers: Record<string, string> = { "content-type": "application/json", accept: "text/event-stream" };
-      if (target.apiKey) {
-        headers["authorization"] = `Bearer ${target.apiKey}`;
-      }
-      upstream = await fetchImpl(`${target.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(upstreamBody),
-      });
-    } catch {
+    const resolved = resolveModel(model, target.modelOverrides[model], target);
+    if (!resolved.capabilities.tools && (tools.length > 0 || messages.some((m) => m.role === "tool" || (m.tool_calls?.length ?? 0) > 0))) {
       out.write("response.failed", {
-        response: { ...responseObject(model, "failed", [], null), error: { code: "upstream_unreachable", message: "The router did not answer." } },
+        response: {
+          ...responseObject(model, "failed", [], null),
+          error: { code: "unsupported_tools", message: `Model ${model} does not support tools. Switch models or declare tools support in its overrides.` },
+        },
       });
       res.end();
       return;
     }
+    const active = target.activeVariant;
+    const variantBody = active && active.modelId === model ? (resolved.variants.find((v) => v.id === active.variantId)?.body ?? {}) : {};
+    const chatBody: OpenAI.ChatCompletionCreateParamsStreaming = {
+      ...strippedOverlayBody(resolved.body),
+      ...strippedOverlayBody(variantBody),
+      model,
+      messages: messages as OpenAI.ChatCompletionMessageParam[],
+      stream: true,
+    };
+    if (tools.length > 0) {
+      chatBody.tools = tools as OpenAI.ChatCompletionTool[];
+      chatBody.tool_choice = "auto";
+    }
+    const maxOut = body["max_output_tokens"];
+    if (typeof maxOut === "number" && maxOut > 0) {
+      chatBody.max_tokens = Math.min(maxOut, 8192);
+    }
+    this.options.onTurn?.({ model, streaming: true, toolCount: tools.length });
 
-    if (!upstream.ok || !upstream.body) {
+    const client = routerClient(target, fetchImpl);
+    const extraHeaders = resolved.headers;
+    const requestOptions = Object.keys(extraHeaders).length > 0 ? { headers: extraHeaders } : undefined;
+    let stream: AsyncIterable<OpenAI.ChatCompletionChunk> | null = null;
+    let jsonBody: unknown = null;
+    try {
+      const made = await client.chat.completions.create(chatBody, requestOptions).withResponse();
+      const contentType = made.response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        // Some local servers ignore `stream: true`; the whole reply is read as one.
+        jsonBody = (await made.response.json()) as unknown;
+      } else {
+        stream = made.data;
+      }
+    } catch (error) {
+      const status = apiStatusOf(error);
+      const failed =
+        error instanceof APIError
+          ? { code: "upstream_error", message: `The router answered${status !== null ? ` ${status}` : ""}.` }
+          : { code: "upstream_unreachable", message: "The router did not answer." };
       out.write("response.failed", {
-        response: {
-          ...responseObject(model, "failed", [], null),
-          error: { code: "upstream_error", message: `The router answered ${upstream.status}.` },
-        },
+        response: { ...responseObject(model, "failed", [], null), error: failed },
       });
       res.end();
       return;
@@ -407,10 +449,9 @@ export class ProviderAdapter {
       });
     };
 
-    const contentType = upstream.headers.get("content-type") ?? "";
-    if (contentType.includes("application/json")) {
-      // Some local servers ignore `stream: true`; answer with one whole delta.
-      const payload = (await upstream.json()) as Record<string, unknown>;
+    if (jsonBody !== null) {
+      // A server that ignored `stream: true`; answer with one whole delta.
+      const payload = jsonBody as Record<string, unknown>;
       const choice = (Array.isArray(payload["choices"]) ? payload["choices"][0] : null) as Record<string, unknown> | null;
       const message = (choice?.["message"] ?? {}) as Record<string, unknown>;
       text = contentText(message["content"]);
@@ -437,75 +478,42 @@ export class ProviderAdapter {
     }
 
     // Streaming: accumulate text and tool calls as they arrive.
-    const reader = upstream.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
     let usage: unknown = null;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
+    // Set: the only way past is the non-JSON branch above, which always sets it.
+    for await (const chunk of stream!) {
+      if (chunk.usage) {
+        usage = chunk.usage;
       }
-      buffer += decoder.decode(value, { stream: true });
-      for (;;) {
-        const index = buffer.indexOf("\n");
-        if (index < 0) {
-          break;
+      const delta = chunk.choices[0]?.delta;
+      const piece = contentText(delta?.content);
+      if (piece) {
+        openText();
+        text += piece;
+        out.write("response.output_text.delta", {
+          item_id: messageId,
+          output_index: 0,
+          content_index: 0,
+          delta: piece,
+          logprobs: [],
+        });
+      }
+      for (const entry of delta?.tool_calls ?? []) {
+        const upstreamIndex = typeof entry.index === "number" ? entry.index : calls.length;
+        let record = calls.find((c) => c.index === upstreamIndex + (textOpen ? 1 : 0));
+        if (!record) {
+          record = {
+            id: typeof entry.id === "string" && entry.id ? entry.id : `call_${upstreamIndex}`,
+            name: typeof entry.function?.name === "string" ? entry.function.name : "tool",
+            args: "",
+            index: upstreamIndex + (textOpen ? 1 : 0),
+          };
+          calls.push(record);
+          openCall(record);
         }
-        const line = buffer.slice(0, index).trim();
-        buffer = buffer.slice(index + 1);
-        if (!line.startsWith("data:")) {
-          continue;
-        }
-        const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") {
-          continue;
-        }
-        let event: Record<string, unknown>;
-        try {
-          event = JSON.parse(data) as Record<string, unknown>;
-        } catch {
-          continue;
-        }
-        if (event["usage"]) {
-          usage = event["usage"];
-        }
-        const choice = (Array.isArray(event["choices"]) ? event["choices"][0] : null) as Record<string, unknown> | null;
-        const delta = (choice?.["delta"] ?? {}) as Record<string, unknown>;
-        const piece = contentText(delta["content"]);
-        if (piece) {
-          openText();
-          text += piece;
-          out.write("response.output_text.delta", {
-            item_id: messageId,
-            output_index: 0,
-            content_index: 0,
-            delta: piece,
-            logprobs: [],
-          });
-        }
-        const deltas = Array.isArray(delta["tool_calls"]) ? delta["tool_calls"] : [];
-        for (const entry of deltas) {
-          const call = (entry ?? {}) as Record<string, unknown>;
-          const upstreamIndex = typeof call["index"] === "number" ? call["index"] : calls.length;
-          let record = calls.find((c) => c.index === upstreamIndex + (textOpen ? 1 : 0));
-          if (!record) {
-            const fn = (call["function"] ?? {}) as Record<string, unknown>;
-            record = {
-              id: typeof call["id"] === "string" && call["id"] ? call["id"] : `call_${upstreamIndex}`,
-              name: typeof fn["name"] === "string" ? fn["name"] : "tool",
-              args: "",
-              index: upstreamIndex + (textOpen ? 1 : 0),
-            };
-            calls.push(record);
-            openCall(record);
-          }
-          const fn = (call["function"] ?? {}) as Record<string, unknown>;
-          const argsDelta = typeof fn["arguments"] === "string" ? fn["arguments"] : "";
-          if (argsDelta) {
-            record.args += argsDelta;
-            out.write("response.function_call_arguments.delta", { item_id: record.id, output_index: record.index, delta: argsDelta });
-          }
+        const argsDelta = typeof entry.function?.arguments === "string" ? entry.function.arguments : "";
+        if (argsDelta) {
+          record.args += argsDelta;
+          out.write("response.function_call_arguments.delta", { item_id: record.id, output_index: record.index, delta: argsDelta });
         }
       }
     }

@@ -20,7 +20,7 @@ import { ApprovalPanel, CloseCard, PlanPanel, QuestionPanel, QueuedList, ReadOnl
 import { GoalPanel } from "./GoalPanel.js";
 import { revealLabel } from "../sidebar/Sidebar.js";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tip } from "../ui/overlays.js";
-import { Button, IconButton, MOD, Spinner } from "../ui/primitives.js";
+import { Button, IconButton, LoadingBar, MOD, Spinner } from "../ui/primitives.js";
 import { FilesPanel } from "../files/FilesPanel.js";
 import { Transcript } from "./Transcript.js";
 import { ChangedFiles } from "./ChangedFiles.js";
@@ -67,6 +67,7 @@ function LoadingConversation() {
     <div role="status" aria-label="Loading conversation" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2">
       <Spinner size={20} className="text-accent-text" />
       <p className="text-sm text-muted">Loading conversation…</p>
+      <LoadingBar />
     </div>
   );
 }

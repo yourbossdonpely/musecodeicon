@@ -689,13 +689,13 @@ export class DemoClient implements MuseCodeIconClient {
 
   // Demo mode has no server, so no routers: Meta alone, exactly as a fresh install.
   async listProviders() {
-    return { activeId: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
+    return { activeId: null, activeVariant: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
   }
   async saveProvider(): Promise<never> {
     throw new Error("demo: routers need a real server");
   }
   async removeProvider() {
-    return { activeId: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
+    return { activeId: null, activeVariant: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
   }
   async testProvider(): Promise<never> {
     throw new Error("demo: routers need a real server");
@@ -704,7 +704,10 @@ export class DemoClient implements MuseCodeIconClient {
     throw new Error("demo: routers need a real server");
   }
   async switchProvider() {
-    return { activeId: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
+    return { activeId: null, activeVariant: null, routers: [], columns: [], metaDefaults: { provider: "meta", model: MODELS[0]?.modelId ?? null } };
+  }
+  async switchVariant(): Promise<never> {
+    throw new Error("demo: routers need a real server");
   }
   async routerStatus() {
     return { adapter: { listening: false, port: null, providerId: null }, lmStudio: { available: false, running: false, detail: "demo" }, activeId: null };
@@ -901,6 +904,22 @@ export class DemoClient implements MuseCodeIconClient {
 
   async removeSkillFolder(): Promise<SkillFoldersView> {
     throw new Error("Skill folders are disabled in this demo.");
+  }
+
+  async listSkillFeeds(): Promise<never[]> {
+    return [];
+  }
+
+  async addSkillFeed(): Promise<never> {
+    throw new Error("Skill feeds are disabled in this demo.");
+  }
+
+  async removeSkillFeed(): Promise<void> {
+    throw new Error("Skill feeds are disabled in this demo.");
+  }
+
+  async refreshSkillFeed(): Promise<never> {
+    throw new Error("Skill feeds are disabled in this demo.");
   }
 
   async listMcpServers(): Promise<McpServerView[]> {

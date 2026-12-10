@@ -16,6 +16,8 @@ import { existsSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { resolveModel, type CatalogCost, type CatalogLimits, type CatalogModelCapabilities, type CatalogVariant, type ModelOverride } from "./modelCatalog.js";
+import { apiStatusOf, isConnectionFailure, isTimeoutFailure, resolveRouterKey, routerClient } from "./routerClient.js";
 
 export type RouterKind = "lmstudio" | "openrouter" | "openai-compatible";
 
@@ -36,6 +38,14 @@ export interface RouterProfile {
   baseUrl: string;
   /** Bearer token. Kept in providers.json (user-owned data), never logged. */
   apiKey: string | null;
+  /** Env var names holding the key, first set wins; read when a request is sent. */
+  apiKeyEnv: string[];
+  /** Extra headers on every upstream call. Never an Authorization header. */
+  headers: Record<string, string>;
+  /** Extra request body merged under the computed fields. Never put secrets here. */
+  body: Record<string, unknown>;
+  /** Per-model cost, limits, capabilities, variants and overlays, by model id. */
+  modelOverrides: Record<string, ModelOverride>;
   enabled: boolean;
   /** Cached model ids for the picker; refreshed by Refresh. */
   models: string[];
@@ -44,11 +54,31 @@ export interface RouterProfile {
   lastProbe: RouterProbe | null;
 }
 
+/** A selected model variant: which router and model it belongs to, and the variant. */
+export interface ActiveVariant {
+  routerId: string;
+  modelId: string;
+  variantId: string;
+}
+
 export interface ProvidersFile {
   schemaVersion: 1;
   /** The router threads are routed through; null means Meta. */
   activeId: string | null;
+  /** The selected model variant, applied to matching requests; null means none. */
+  activeVariant: ActiveVariant | null;
   routers: RouterProfile[];
+}
+
+/** One model in a picker column, enriched from the catalog and the router's overrides. */
+export interface PickerModel {
+  id: string;
+  description: string | null;
+  cost: CatalogCost | null;
+  contextLimit: number | null;
+  outputLimit: number | null;
+  capabilities: CatalogModelCapabilities & { tools: boolean; temperature: boolean; reasoning: boolean };
+  variants: CatalogVariant[];
 }
 
 /** One router column in the model picker. Only routers that pass both gates exist here. */
@@ -56,11 +86,13 @@ export interface PickerColumn {
   providerId: string;
   name: string;
   kind: RouterKind;
-  models: string[];
+  models: PickerModel[];
 }
 
 /** What Settings shows: every saved router, plus why it is or is not in the picker. */
-export interface RouterView extends RouterProfile {
+export interface RouterView extends Omit<RouterProfile, "apiKey"> {
+  /** Whether a key is saved. The key itself never leaves the server. */
+  hasKey: boolean;
   configured: boolean;
   healthy: boolean;
   active: boolean;
@@ -72,12 +104,13 @@ export interface ProvidersView {
   /** Always first: Meta is never removable. */
   meta: true;
   activeId: string | null;
+  activeVariant: ActiveVariant | null;
   routers: RouterView[];
   /** Provider columns for the model picker, Meta first. */
   columns: PickerColumn[];
 }
 
-const EMPTY: ProvidersFile = { schemaVersion: 1, activeId: null, routers: [] };
+const EMPTY: ProvidersFile = { schemaVersion: 1, activeId: null, activeVariant: null, routers: [] };
 
 const KINDS: readonly RouterKind[] = ["lmstudio", "openrouter", "openai-compatible"];
 
@@ -227,6 +260,10 @@ export function normalizeProvidersFile(raw: unknown): ProvidersFile {
       kind,
       baseUrl,
       apiKey: typeof item["apiKey"] === "string" && item["apiKey"] ? item["apiKey"] : null,
+      apiKeyEnv: normalizeApiKeyEnv(item["apiKeyEnv"]).value,
+      headers: normalizeHeaderMap(item["headers"]).value,
+      body: normalizeBodyMap(item["body"]).value,
+      modelOverrides: normalizeModelOverrides(item["modelOverrides"]).value,
       enabled: item["enabled"] === true,
       models: asModelList(item["models"]),
       modelsFetchedAt: typeof item["modelsFetchedAt"] === "number" ? item["modelsFetchedAt"] : null,
@@ -236,7 +273,17 @@ export function normalizeProvidersFile(raw: unknown): ProvidersFile {
   const activeId = isRouterId(record["activeId"]) && routers.some((r) => r.id === record["activeId"] && r.enabled)
     ? (record["activeId"] as string)
     : null;
-  return { schemaVersion: 1, activeId, routers };
+  const rawVariant = (record["activeVariant"] ?? {}) as Record<string, unknown>;
+  const activeVariant =
+    isRouterId(rawVariant["routerId"]) &&
+    routers.some((r) => r.id === rawVariant["routerId"]) &&
+    typeof rawVariant["modelId"] === "string" &&
+    rawVariant["modelId"] &&
+    typeof rawVariant["variantId"] === "string" &&
+    rawVariant["variantId"]
+      ? { routerId: rawVariant["routerId"] as string, modelId: rawVariant["modelId"] as string, variantId: rawVariant["variantId"] as string }
+      : null;
+  return { schemaVersion: 1, activeId, activeVariant, routers };
 }
 
 function asModelList(raw: unknown): string[] {
@@ -263,6 +310,298 @@ function asProbe(raw: unknown): RouterProbe | null {
   };
 }
 
+/** A normalized value plus what was dropped to get it. File loads ignore the problems; saves refuse on them. */
+export interface Normalized<T> {
+  value: T;
+  problems: string[];
+}
+
+const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HEADER_NAME = /^[A-Za-z0-9-]+$/;
+const VARIANT_ID = /^[a-z0-9-]{1,32}$/;
+const MAX_ENV_VARS = 5;
+const MAX_HEADERS = 20;
+const MAX_BODY_BYTES = 8192;
+const MAX_OVERRIDES = 100;
+const MAX_VARIANTS = 20;
+
+export function normalizeApiKeyEnv(raw: unknown): Normalized<string[]> {
+  if (raw === undefined || raw === null) {
+    return { value: [], problems: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { value: [], problems: ["Env keys must be a list of variable names."] };
+  }
+  const value: string[] = [];
+  const problems: string[] = [];
+  for (const entry of raw) {
+    if (typeof entry !== "string" || !ENV_VAR_NAME.test(entry) || entry.length > 64) {
+      problems.push("Ignoring an env var name that is not a plain VARIABLE_NAME.");
+    } else if (!value.includes(entry)) {
+      value.push(entry);
+    }
+  }
+  if (value.length > MAX_ENV_VARS) {
+    problems.push(`At most ${MAX_ENV_VARS} env var names are kept.`);
+    return { value: value.slice(0, MAX_ENV_VARS), problems };
+  }
+  return { value, problems };
+}
+
+export function normalizeHeaderMap(raw: unknown): Normalized<Record<string, string>> {
+  if (raw === undefined || raw === null) {
+    return { value: {}, problems: [] };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: ["Headers must be an object of name to value."] };
+  }
+  const kept: Array<[string, string]> = [];
+  const problems: string[] = [];
+  for (const [name, val] of Object.entries(raw)) {
+    if (name.toLowerCase() === "authorization") {
+      problems.push("An Authorization header is refused; use the key fields instead.");
+      continue;
+    }
+    if (!HEADER_NAME.test(name) || name.length > 128 || typeof val !== "string" || val.length > 2048) {
+      problems.push(`Ignoring header ${JSON.stringify(name).slice(0, 60)}.`);
+      continue;
+    }
+    kept.push([name, val]);
+  }
+  if (kept.length > MAX_HEADERS) {
+    problems.push(`At most ${MAX_HEADERS} headers are kept.`);
+  }
+  const value: Record<string, string> = {};
+  for (const [name, val] of kept.slice(0, MAX_HEADERS)) {
+    value[name] = val;
+  }
+  return { value, problems };
+}
+
+function walkJsonKeys(value: unknown, depth: number, seen: { count: number }): boolean {
+  if (depth > 5 || seen.count > 200) {
+    return false;
+  }
+  if (Array.isArray(value)) {
+    return value.every((entry) => walkJsonKeys(entry, depth + 1, seen));
+  }
+  if (value && typeof value === "object") {
+    for (const [key, entry] of Object.entries(value)) {
+      seen.count += 1;
+      if (key.length === 0 || key.length > 64 || key === "__proto__" || key === "constructor" || key === "prototype") {
+        return false;
+      }
+      if (!walkJsonKeys(entry, depth + 1, seen)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function normalizeBodyMap(raw: unknown): Normalized<Record<string, unknown>> {
+  if (raw === undefined || raw === null) {
+    return { value: {}, problems: [] };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: ["Body overlay must be a JSON object."] };
+  }
+  let text: string;
+  try {
+    text = JSON.stringify(raw);
+  } catch {
+    return { value: {}, problems: ["Body overlay must be JSON-serializable."] };
+  }
+  if (text.length > MAX_BODY_BYTES) {
+    return { value: {}, problems: [`Body overlay must stay under ${MAX_BODY_BYTES} bytes.`] };
+  }
+  if (!walkJsonKeys(raw, 0, { count: 0 })) {
+    return { value: {}, problems: ["Body overlay has an unsafe key, too many keys, or nests too deep."] };
+  }
+  return { value: JSON.parse(text) as Record<string, unknown>, problems: [] };
+}
+
+function normalizeCost(raw: unknown): Normalized<CatalogCost | null> {
+  if (raw === undefined || raw === null) {
+    return { value: null, problems: [] };
+  }
+  const item = (raw ?? {}) as Record<string, unknown>;
+  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null);
+  const input = num(item["input"]);
+  const output = num(item["output"]);
+  if (input === null || output === null) {
+    return { value: null, problems: ["Cost needs finite non-negative input and output numbers."] };
+  }
+  const cost: CatalogCost = { input, output };
+  if (item["cached"] !== undefined) {
+    const cached = num(item["cached"]);
+    if (cached === null) {
+      return { value: null, problems: ["Cost needs finite non-negative input and output numbers."] };
+    }
+    cost.cached = cached;
+  }
+  if (typeof item["currency"] === "string" && item["currency"]) {
+    cost.currency = item["currency"].slice(0, 8);
+  }
+  return { value: cost, problems: [] };
+}
+
+function normalizeLimits(raw: unknown): Normalized<CatalogLimits> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: raw === undefined || raw === null ? [] : ["Limits must be an object."] };
+  }
+  const item = raw as Record<string, unknown>;
+  const limits: CatalogLimits = {};
+  const problems: string[] = [];
+  for (const key of ["context", "output"] as const) {
+    const val = item[key];
+    if (val === undefined) {
+      continue;
+    }
+    if (typeof val === "number" && Number.isInteger(val) && val > 0 && val <= 100_000_000) {
+      limits[key] = val;
+    } else {
+      problems.push(`Ignoring ${key} limit: want a positive integer.`);
+    }
+  }
+  return { value: limits, problems };
+}
+
+function normalizeCapabilities(raw: unknown): Normalized<CatalogModelCapabilities> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: raw === undefined || raw === null ? [] : ["Capabilities must be an object."] };
+  }
+  const item = raw as Record<string, unknown>;
+  const capabilities: CatalogModelCapabilities = {};
+  const problems: string[] = [];
+  for (const key of ["tools", "temperature", "reasoning"] as const) {
+    const val = item[key];
+    if (val === undefined) {
+      continue;
+    }
+    if (typeof val === "boolean") {
+      capabilities[key] = val;
+    } else {
+      problems.push(`Ignoring ${key} capability: want true or false.`);
+    }
+  }
+  return { value: capabilities, problems };
+}
+
+function normalizeVariants(raw: unknown): Normalized<CatalogVariant[]> {
+  if (raw === undefined || raw === null) {
+    return { value: [], problems: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { value: [], problems: ["Variants must be a list."] };
+  }
+  const variants: CatalogVariant[] = [];
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw.slice(0, MAX_VARIANTS)) {
+    const item = (entry ?? {}) as Record<string, unknown>;
+    const id = item["id"];
+    const label = item["label"];
+    if (typeof id !== "string" || !VARIANT_ID.test(id) || seen.has(id)) {
+      problems.push("Ignoring a variant with a bad or repeated id (lowercase letters, digits, -).");
+      continue;
+    }
+    if (typeof label !== "string" || !label.trim() || label.length > 80) {
+      problems.push(`Ignoring variant ${id}: it needs a short label.`);
+      continue;
+    }
+    const effort = item["effort"];
+    if (effort !== undefined && (typeof effort !== "string" || !effort.trim() || effort.length > 32)) {
+      problems.push(`Ignoring variant ${id}: effort must be a short string.`);
+      continue;
+    }
+    const body = normalizeBodyMap(item["body"]);
+    if (item["body"] !== undefined && body.problems.length > 0) {
+      problems.push(`Ignoring variant ${id}: ${body.problems[0]}`);
+      continue;
+    }
+    seen.add(id);
+    variants.push({
+      id,
+      label: label.trim(),
+      ...(typeof effort === "string" && effort.trim() ? { effort: effort.trim() } : {}),
+      ...(Object.keys(body.value).length > 0 ? { body: body.value } : {}),
+    });
+  }
+  if (raw.length > MAX_VARIANTS) {
+    problems.push(`At most ${MAX_VARIANTS} variants are kept.`);
+  }
+  return { value: variants, problems };
+}
+
+const OVERRIDE_FIELDS = ["headers", "body", "cost", "limits", "capabilities", "variants"] as const;
+
+export function normalizeModelOverride(raw: unknown): Normalized<ModelOverride> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: raw === undefined || raw === null ? [] : ["A model override must be an object."] };
+  }
+  const item = raw as Record<string, unknown>;
+  const problems: string[] = [];
+  const unknown = Object.keys(item).filter((k) => !(OVERRIDE_FIELDS as readonly string[]).includes(k));
+  if (unknown.length > 0) {
+    problems.push(`Ignoring unknown override fields: ${unknown.slice(0, 5).join(", ")}.`);
+  }
+  const headers = normalizeHeaderMap(item["headers"]);
+  const body = normalizeBodyMap(item["body"]);
+  const cost = normalizeCost(item["cost"]);
+  const limits = normalizeLimits(item["limits"]);
+  const capabilities = normalizeCapabilities(item["capabilities"]);
+  const variants = normalizeVariants(item["variants"]);
+  problems.push(...headers.problems, ...body.problems, ...cost.problems, ...limits.problems, ...capabilities.problems, ...variants.problems);
+  const value: ModelOverride = {};
+  if (Object.keys(headers.value).length > 0) {
+    value.headers = headers.value;
+  }
+  if (Object.keys(body.value).length > 0) {
+    value.body = body.value;
+  }
+  if (cost.value) {
+    value.cost = cost.value;
+  }
+  if (Object.keys(limits.value).length > 0) {
+    value.limits = limits.value;
+  }
+  if (Object.keys(capabilities.value).length > 0) {
+    value.capabilities = capabilities.value;
+  }
+  if (variants.value.length > 0) {
+    value.variants = variants.value;
+  }
+  return { value, problems };
+}
+
+export function normalizeModelOverrides(raw: unknown): Normalized<Record<string, ModelOverride>> {
+  if (raw === undefined || raw === null) {
+    return { value: {}, problems: [] };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { value: {}, problems: ["Model overrides must map model ids to objects."] };
+  }
+  const entries = Object.entries(raw);
+  const value: Record<string, ModelOverride> = {};
+  const problems: string[] = [];
+  for (const [id, entry] of entries.slice(0, MAX_OVERRIDES)) {
+    if (!id || id.length > 200) {
+      problems.push("Ignoring an override with a bad model id.");
+      continue;
+    }
+    const parsed = normalizeModelOverride(entry);
+    problems.push(...parsed.problems.map((p) => `${id}: ${p}`));
+    if (Object.keys(parsed.value).length > 0) {
+      value[id] = parsed.value;
+    }
+  }
+  if (entries.length > MAX_OVERRIDES) {
+    problems.push(`At most ${MAX_OVERRIDES} model overrides are kept.`);
+  }
+  return { value, problems };
+}
+
 /** Configured means the saved profile is usable on its own, before any test. */
 export function isConfigured(router: RouterProfile): boolean {
   return baseUrlProblem(router.baseUrl) === null && router.models.length > 0 && router.lastProbe !== null;
@@ -279,8 +618,11 @@ export function inPicker(router: RouterProfile): boolean {
 }
 
 export function toView(router: RouterProfile, activeId: string | null): RouterView {
+  const { apiKey: _redacted, ...rest } = router;
+  void _redacted;
   return {
-    ...router,
+    ...rest,
+    hasKey: router.apiKey !== null,
     configured: isConfigured(router),
     healthy: isHealthy(router),
     active: activeId === router.id,
@@ -289,18 +631,33 @@ export function toView(router: RouterProfile, activeId: string | null): RouterVi
 }
 
 export function pickerColumns(routers: RouterProfile[]): PickerColumn[] {
-  return routers
-    .filter(inPicker)
-    .map((router) => ({ providerId: router.id, name: router.name, kind: router.kind, models: router.models }));
+  return routers.filter(inPicker).map((router) => ({
+    providerId: router.id,
+    name: router.name,
+    kind: router.kind,
+    models: router.models.map((id) => {
+      const resolved = resolveModel(id, router.modelOverrides[id], router);
+      return {
+        id,
+        description: resolved.description,
+        cost: resolved.cost,
+        contextLimit: resolved.limits.context ?? null,
+        outputLimit: resolved.limits.output ?? null,
+        capabilities: resolved.capabilities,
+        variants: resolved.variants,
+      };
+    }),
+  }));
 }
 
 /**
- * Asks an OpenAI-compatible endpoint for its models. Two shapes are in the
- * wild: OpenAI's `{ data: [{ id }] }` and the raw array some local servers
- * return. A key is sent only when one is configured.
+ * Asks an OpenAI-compatible endpoint for its models through the official
+ * client. When the SDK cannot make sense of the answer, the body is read raw
+ * before giving up: three shapes are in the wild — OpenAI's `{ data: [{ id }] }`,
+ * the raw array some local servers return, and `{ models: [...] }`.
  */
 export async function fetchRouterModels(
-  router: Pick<RouterProfile, "baseUrl" | "apiKey">,
+  router: Pick<RouterProfile, "baseUrl" | "apiKey" | "apiKeyEnv" | "headers">,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = 6000,
 ): Promise<{ ok: boolean; detail: string; models: string[] }> {
@@ -308,12 +665,39 @@ export async function fetchRouterModels(
   if (problem) {
     return { ok: false, detail: problem, models: [] };
   }
+  const upstream = { baseUrl: router.baseUrl, apiKey: router.apiKey ?? null, apiKeyEnv: router.apiKeyEnv ?? [], headers: router.headers ?? {} };
+  try {
+    const ids = asModelList((await routerClient(upstream, fetchImpl, timeoutMs).models.list()).data.map((m) => m.id));
+    if (ids.length > 0) {
+      return { ok: true, detail: `${ids.length} model${ids.length === 1 ? "" : "s"} available.`, models: ids };
+    }
+    // No ids through the SDK: fall through to the raw read below.
+  } catch (error) {
+    const status = apiStatusOf(error);
+    if (status !== null) {
+      return { ok: false, detail: `The endpoint answered ${status}.`, models: [] };
+    }
+    if (isConnectionFailure(error)) {
+      return { ok: false, detail: isTimeoutFailure(error) ? "The endpoint did not answer in time." : "Could not reach the endpoint.", models: [] };
+    }
+    // Anything else (bodies the SDK cannot parse): fall through to the raw read.
+  }
+  return fetchRouterModelsRaw(router, fetchImpl, timeoutMs);
+}
+
+/** The pre-SDK probe, kept for endpoints whose bodies need a tolerant read. */
+async function fetchRouterModelsRaw(
+  router: Pick<RouterProfile, "baseUrl" | "apiKey" | "apiKeyEnv" | "headers">,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<{ ok: boolean; detail: string; models: string[] }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const headers: Record<string, string> = { accept: "application/json" };
-    if (router.apiKey) {
-      headers["authorization"] = `Bearer ${router.apiKey}`;
+    const headers: Record<string, string> = { accept: "application/json", ...(router.headers ?? {}) };
+    const key = resolveRouterKey({ apiKey: router.apiKey ?? null, apiKeyEnv: router.apiKeyEnv });
+    if (key) {
+      headers["authorization"] = `Bearer ${key}`;
     }
     const response = await fetchImpl(`${router.baseUrl.replace(/\/+$/, "")}/models`, {
       headers,

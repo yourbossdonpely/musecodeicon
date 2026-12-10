@@ -35,7 +35,7 @@ import type { SkillsState } from "../../model/store.js";
 import { contextUsageOf, estimateTokens, lastTurnSpeed, streamingSpeed } from "../../model/usage.js";
 import { costOf, formatCost, listedPrice } from "../../model/pricing.js";
 import { seedTone } from "../../model/fileicons.js";
-import type { ApprovalMode, PolishMode, ReasoningEffort, SkillEntry } from "../../types.js";
+import type { ApprovalMode, PickerModel, PolishMode, ReasoningEffort, SkillEntry } from "../../types.js";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuOption, MenuRadioGroup, MenuSeparator, MenuTrigger, Modal, Tip, FLOATING } from "../ui/overlays.js";
 import { Button, IconButton, MOD, Spinner, cn } from "../ui/primitives.js";
 import { PixelFlow } from "../ui/PixelFlow.js";
@@ -1499,6 +1499,21 @@ function TemplatesPicker(props: { side: PickerSide; draft: string; cwd: string |
   );
 }
 
+/** A router model row in one line: route state, then price, window and tool support when known. */
+function routerModelHint(active: boolean, model: PickerModel): string {
+  const parts = [active ? "Active router" : "Switch to this router"];
+  if (model.cost) {
+    parts.push(`${formatCost(model.cost.input, model.cost.currency ?? "USD")}/${formatCost(model.cost.output, model.cost.currency ?? "USD")} per M`);
+  }
+  if (typeof model.contextLimit === "number") {
+    parts.push(`${formatTokens(model.contextLimit)} context`);
+  }
+  if (!model.capabilities.tools) {
+    parts.push("no tools");
+  }
+  return parts.join(" · ");
+}
+
 function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
   const controller = useController();
   const open = useApp((s) => s.picker === "model");
@@ -1520,7 +1535,17 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
     ? (providers?.routers.find((r) => r.id === offlineRouter)?.name ?? offlineRouter)
     : "";
   const activeColumn = providers?.activeId ? columns.find((c) => c.providerId === providers.activeId) : undefined;
-  const selectedValue = activeColumn && current ? `${activeColumn.providerId}::${current}` : current;
+  const activeVariant = providers?.activeVariant ?? null;
+  const selectedValue =
+    activeColumn && current
+      ? activeVariant && activeVariant.routerId === activeColumn.providerId && activeVariant.modelId === current
+        ? `${activeColumn.providerId}::${current}::${activeVariant.variantId}`
+        : `${activeColumn.providerId}::${current}`
+      : current;
+  const activeVariantLabel =
+    activeVariant && activeColumn && activeVariant.routerId === activeColumn.providerId && activeVariant.modelId === current
+      ? (activeColumn.models.find((m) => m.id === current)?.variants.find((v) => v.id === activeVariant.variantId)?.label ?? null)
+      : null;
   return (
     <Menu open={open} onOpenChange={(next) => (next ? controller.setPicker("model") : controller.closePicker("model"))}>
       <MenuTrigger asChild>
@@ -1530,7 +1555,10 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
             <>
               {/* Name comes from the content, so it always contains the visible text (voice control). */}
               <span className="sr-only">Model: </span>
-              <span className="truncate">{modelDisplayName(current)}</span>
+              <span className="truncate">
+                {modelDisplayName(current)}
+                {activeVariantLabel ? ` · ${activeVariantLabel}` : ""}
+              </span>
               {contributor ? (
                 <span className="ml-1.5">
                   <ContributorBadge tip />
@@ -1582,23 +1610,42 @@ function ModelPicker(props: { sessionId: string | null; side: PickerSide }) {
                 <MenuRadioGroup
                   value={selectedValue ?? ""}
                   onValueChange={(value) => {
-                    const [providerId, modelId] = value.split("::");
-                    if (providerId && modelId) {
-                      void controller.selectProviderModel(providerId, modelId);
+                    const [providerId, modelId, variantId] = value.split("::");
+                    if (!providerId || !modelId) {
+                      return;
                     }
+                    if (variantId) {
+                      const variant = column.models.find((m) => m.id === modelId)?.variants.find((v) => v.id === variantId);
+                      if (variant) {
+                        void controller.selectVariant(providerId, modelId, variantId, variant.effort);
+                      }
+                      return;
+                    }
+                    void controller.selectProviderModel(providerId, modelId);
                   }}
                 >
-                  {column.models.map((modelId) => (
+                  {column.models.flatMap((model) => [
                     <MenuOption
-                      key={`${column.providerId}::${modelId}`}
-                      value={`${column.providerId}::${modelId}`}
-                      tone={seedTone(modelId)}
-                      label={modelId}
-                      description={
-                        column.providerId === providers?.activeId ? "Active router" : "Switch to this router"
-                      }
-                    />
-                  ))}
+                      key={`${column.providerId}::${model.id}`}
+                      value={`${column.providerId}::${model.id}`}
+                      tone={seedTone(model.id)}
+                      label={model.id}
+                      description={routerModelHint(column.providerId === providers?.activeId, model)}
+                    />,
+                    ...model.variants.map((variant) => {
+                      const live =
+                        activeVariant?.routerId === column.providerId && activeVariant?.modelId === model.id && activeVariant?.variantId === variant.id;
+                      return (
+                        <MenuOption
+                          key={`${column.providerId}::${model.id}::${variant.id}`}
+                          value={`${column.providerId}::${model.id}::${variant.id}`}
+                          tone={seedTone(`${model.id}::${variant.id}`)}
+                          label={`↳ ${variant.label}`}
+                          description={live ? "Active variant" : "Switch to this variant"}
+                        />
+                      );
+                    }),
+                  ])}
                 </MenuRadioGroup>
               </div>
             ))}

@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,16 @@ describe("skill index cache", () => {
     const status = await index.ensure();
     assert.equal(status.state, "ready");
     assert.equal(status.complete, true);
+  });
+
+  it("hashes each SKILL.md as scanned so clients can spot changed versions", async () => {
+    const { skills, cacheFile } = await warmCache();
+    const index = new SkillIndex({ dirs: () => [skills], cacheFile });
+    await index.ensure();
+    await index.settle();
+    const text = await readFile(join(skills, "demo", "SKILL.md"), "utf8");
+    const want = createHash("sha256").update(text, "utf8").digest("hex");
+    assert.equal(index.search("demo", 0, 10)?.skills[0]?.hash, want);
   });
 
   it("does not rescan an unchanged library on the old fifteen-minute timer", async () => {

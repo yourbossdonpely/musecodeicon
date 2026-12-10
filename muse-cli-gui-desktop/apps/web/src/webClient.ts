@@ -34,6 +34,7 @@ import {
   type PlanUsageByAccount,
   type PolishMode,
   type ProjectView,
+  type ModelOverrideView,
   type ProvidersSnapshot,
   type ReasoningEffort,
   type RouterKind,
@@ -44,6 +45,7 @@ import {
   type ShellRun,
   type SkillCatalog,
   type SkillEntry,
+  type SkillFeedView,
   type SkillFoldersView,
   type SkillIndexStatusView,
   type SkillPageView,
@@ -346,9 +348,13 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
     id?: string;
     name?: string;
     kind: RouterKind;
-    baseUrl: string;
+    baseUrl?: string;
     apiKey?: string;
-    enabled: boolean;
+    apiKeyEnv?: string[];
+    headers?: Record<string, string>;
+    body?: Record<string, unknown>;
+    modelOverrides?: Record<string, ModelOverrideView>;
+    enabled?: boolean;
   }): Promise<RouterView> {
     const result = await call<{ router: unknown }>("POST", "/api/providers", input);
     const router = parseRouter(result.router);
@@ -382,6 +388,10 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async switchProvider(id: string | null): Promise<ProvidersSnapshot> {
     return parseProviders(await call<unknown>("POST", "/api/providers/switch", { id }));
+  }
+
+  async switchVariant(variant: { routerId: string; modelId: string; variantId: string } | null): Promise<ProvidersSnapshot> {
+    return parseProviders(await call<unknown>("POST", "/api/providers/variant", { variant }));
   }
 
   async routerStatus(): Promise<RouterStatus> {
@@ -629,6 +639,22 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   removeSkillFolder(path: string): Promise<SkillFoldersView> {
     return call("DELETE", `/api/skills/folders?path=${encodeURIComponent(path)}`);
+  }
+
+  async listSkillFeeds(): Promise<SkillFeedView[]> {
+    return (await call<{ feeds: SkillFeedView[] }>("GET", "/api/skills/feeds")).feeds;
+  }
+
+  async addSkillFeed(url: string): Promise<SkillFeedView> {
+    return (await call<{ feed: SkillFeedView }>("POST", "/api/skills/feeds", { url })).feed;
+  }
+
+  async removeSkillFeed(id: string): Promise<void> {
+    await call("DELETE", `/api/skills/feeds/${encodeURIComponent(id)}`);
+  }
+
+  async refreshSkillFeed(id: string): Promise<SkillFeedView> {
+    return (await call<{ feed: SkillFeedView }>("POST", `/api/skills/feeds/${encodeURIComponent(id)}/refresh`, {})).feed;
   }
 
   async listMcpServers(): Promise<McpServerView[]> {
