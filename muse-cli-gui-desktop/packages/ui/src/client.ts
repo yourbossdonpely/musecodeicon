@@ -40,6 +40,7 @@ import type {
   PickerColumn,
   PickerModel,
   ProvidersSnapshot,
+  ResearchResult,
   RouterKind,
   RouterStatus,
   RouterView,
@@ -208,6 +209,8 @@ export interface MuseCodeIconClient {
   lookupSkill(name: string): Promise<SkillEntry | null>;
   /** The full instructions of a skill, without its frontmatter. */
   skillBody(cwd: string, skillId: string): Promise<string>;
+  /** Searches the web for the in-app browser tab; refused for blank queries. */
+  researchSearch(query: string): Promise<ResearchResult[]>;
   /** A Figma design's title and author for the /figma mention; nulls when unreachable. */
   figmaMeta(url: string): Promise<{ title: string | null; author: string | null; url: string }>;
   openFolder(cwd: string, target: "files" | "editor"): Promise<void>;

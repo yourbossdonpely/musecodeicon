@@ -3947,6 +3947,188 @@ describe("figma metadata", () => {
   });
 });
 
+describe("web research", () => {
+  const payload = JSON.stringify({
+    results: [
+      { url: "https://example.com/a", title: "A", snippet: "First." },
+      { url: "https://example.com/b", title: "B", snippet: "" },
+      { url: 7, title: "Broken" },
+    ],
+  });
+  const toolBody = (text = payload) =>
+    JSON.stringify({ jsonrpc: "2.0", id: 1, result: { content: [{ type: "text", text }] } });
+  const okResponse = (text: string, session?: string) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers(session ? { "mcp-session-id": session } : {}),
+    text: async () => text,
+  });
+  const callsOf = (calls: Array<{ init?: unknown }>) =>
+    calls.map((call) => {
+      const init = (call.init ?? {}) as { headers?: Record<string, string>; body?: string };
+      return { headers: init.headers ?? {}, body: init.body ? JSON.parse(String(init.body)) : null };
+    });
+
+  it("searches keyless and maps hits from a direct JSON body", async () => {
+    const saved = process.env["TINYFISH_API_KEY"];
+    delete process.env["TINYFISH_API_KEY"];
+    try {
+      const received: Array<{ init?: unknown }> = [];
+      const fetchImpl = (async (_input: unknown, init?: unknown) => {
+        received.push({ init });
+        return okResponse(toolBody());
+      }) as unknown as typeof fetch;
+      const { base } = await start(new FakeConnection(), { fetchImpl });
+      const done = await send(base, "/api/research/search", { query: "  opencode skills  " });
+      assert.equal(done.status, 200);
+      assert.deepEqual(done.json, {
+        results: [
+          { url: "https://example.com/a", title: "A", snippet: "First." },
+          { url: "https://example.com/b", title: "B", snippet: "" },
+        ],
+      });
+      const [only] = callsOf(received);
+      assert.equal(received.length, 1);
+      assert.equal(only!.headers["X-TinyFish-Access-Mode"], "keyless");
+      assert.ok(!("X-API-Key" in only!.headers));
+      assert.equal(only!.body.method, "tools/call");
+      assert.equal(only!.body.params.name, "search");
+      assert.deepEqual(only!.body.params.arguments, { query: "opencode skills" });
+    } finally {
+      if (saved === undefined) {
+        delete process.env["TINYFISH_API_KEY"];
+      } else {
+        process.env["TINYFISH_API_KEY"] = saved;
+      }
+    }
+  });
+
+  it("reads an SSE stream past notifications and tolerates a malformed payload", async () => {
+    const saved = process.env["TINYFISH_API_KEY"];
+    delete process.env["TINYFISH_API_KEY"];
+    try {
+      const stream =
+        `event: message\ndata: {"jsonrpc":"2.0","method":"notifications/progress","params":{}}\n\n` +
+        `event: message\ndata: ${toolBody()}\n\n`;
+      const fetchImpl = (async () => okResponse(stream)) as unknown as typeof fetch;
+      const { base } = await start(new FakeConnection(), { fetchImpl });
+      const done = await send(base, "/api/research/search", { query: "sse" });
+      assert.equal(done.status, 200);
+      assert.equal(done.json.results.length, 2);
+      const brokenImpl = (async () => okResponse(toolBody("not json"))) as unknown as typeof fetch;
+      const broken = await start(new FakeConnection(), { fetchImpl: brokenImpl });
+      const empty = await send(broken.base, "/api/research/search", { query: "sse" });
+      assert.equal(empty.status, 200);
+      assert.deepEqual(empty.json, { results: [] });
+    } finally {
+      if (saved === undefined) {
+        delete process.env["TINYFISH_API_KEY"];
+      } else {
+        process.env["TINYFISH_API_KEY"] = saved;
+      }
+    }
+  });
+
+  it("refuses blank queries and surfaces upstream trouble as a 502", async () => {
+    const saved = process.env["TINYFISH_API_KEY"];
+    delete process.env["TINYFISH_API_KEY"];
+    try {
+      const silent = (async () => {
+        throw new Error("must not be called");
+      }) as unknown as typeof fetch;
+      const { base } = await start(new FakeConnection(), { fetchImpl: silent });
+      assert.equal((await send(base, "/api/research/search", { query: "   " })).status, 400);
+      assert.equal((await send(base, "/api/research/search", {})).status, 400);
+      const down = await start(new FakeConnection(), {
+        fetchImpl: (async () => {
+          throw new Error("offline");
+        }) as unknown as typeof fetch,
+      });
+      const failed = await send(down.base, "/api/research/search", { query: "q" });
+      assert.equal(failed.status, 502);
+      // A 200 with isError is how the server reports an exhausted keyless quota.
+      const errored = await start(new FakeConnection(), {
+        fetchImpl: (async () =>
+          okResponse(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: { isError: true, content: [{ type: "text", text: "quota exhausted" }] },
+            }),
+          )) as unknown as typeof fetch,
+      });
+      const quota = await send(errored.base, "/api/research/search", { query: "q" });
+      assert.equal(quota.status, 502);
+      // Non-2xx answers fail the same way.
+      const refused = await start(new FakeConnection(), {
+        fetchImpl: (async () => ({ ok: false, status: 429, headers: new Headers(), text: async () => "" })) as unknown as typeof fetch,
+      });
+      assert.equal((await send(refused.base, "/api/research/search", { query: "q" })).status, 502);
+    } finally {
+      if (saved === undefined) {
+        delete process.env["TINYFISH_API_KEY"];
+      } else {
+        process.env["TINYFISH_API_KEY"] = saved;
+      }
+    }
+  });
+
+  it("initializes a keyed session and carries it on the call", async () => {
+    const saved = process.env["TINYFISH_API_KEY"];
+    process.env["TINYFISH_API_KEY"] = "tf-test-key";
+    try {
+      const received: Array<{ init?: unknown }> = [];
+      const fetchImpl = (async (_input: unknown, init?: unknown) => {
+        received.push({ init });
+        if (received.length === 1) {
+          return okResponse(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18" } }), "sess-1");
+        }
+        if (received.length === 2) {
+          return okResponse("");
+        }
+        return okResponse(toolBody());
+      }) as unknown as typeof fetch;
+      const { base } = await start(new FakeConnection(), { fetchImpl });
+      const done = await send(base, "/api/research/search", { query: "keyed" });
+      assert.equal(done.status, 200);
+      assert.equal(done.json.results.length, 2);
+      const calls = callsOf(received);
+      assert.equal(calls.length, 3);
+      assert.equal(calls[0]!.body.method, "initialize");
+      assert.equal(calls[0]!.headers["X-API-Key"], "tf-test-key");
+      assert.equal(calls[1]!.body.method, "notifications/initialized");
+      assert.equal(calls[1]!.headers["Mcp-Session-Id"], "sess-1");
+      assert.equal(calls[2]!.body.method, "tools/call");
+      assert.equal(calls[2]!.headers["Mcp-Session-Id"], "sess-1");
+      assert.equal(calls[2]!.headers["X-API-Key"], "tf-test-key");
+    } finally {
+      if (saved === undefined) {
+        delete process.env["TINYFISH_API_KEY"];
+      } else {
+        process.env["TINYFISH_API_KEY"] = saved;
+      }
+    }
+  });
+
+  it("fails a keyed search whose initialize returns no session", async () => {
+    const saved = process.env["TINYFISH_API_KEY"];
+    process.env["TINYFISH_API_KEY"] = "tf-test-key";
+    try {
+      const fetchImpl = (async () =>
+        okResponse(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }))) as unknown as typeof fetch;
+      const { base } = await start(new FakeConnection(), { fetchImpl });
+      const done = await send(base, "/api/research/search", { query: "keyed" });
+      assert.equal(done.status, 502);
+    } finally {
+      if (saved === undefined) {
+        delete process.env["TINYFISH_API_KEY"];
+      } else {
+        process.env["TINYFISH_API_KEY"] = saved;
+      }
+    }
+  });
+});
+
 describe("host recovery", () => {
   it("emits recovered when a spawn succeeds after a failure, and only then", async () => {
     const connection = new FakeConnection();

@@ -794,6 +794,10 @@ export class DemoClient implements MuseCodeIconClient {
     return `Instructions for ${skillId}.`;
   }
 
+  async researchSearch(query: string) {
+    return [{ url: `https://example.com/?q=${encodeURIComponent(query)}`, title: `Demo result for ${query}`, snippet: "Demo mode has no live web research." }];
+  }
+
   async figmaMeta(url: string) {
     if (!parseFigmaUrl(url)) {
       throw new Error("That is not a Figma design, file, prototype or board link.");

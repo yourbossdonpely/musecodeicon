@@ -66,15 +66,15 @@ Needs [the Tauri prerequisites](https://tauri.app/start/prerequisites/) for your
 Run these for the workspaces you touched. None of them need a Muse login.
 
 ```bash
-npm run test --workspace @musecodeicon/ui       # 529 tests, about 8 s
-npm run test --workspace @musecodeicon/web      # 69 tests, about 5 s
-npm run test --workspace @musecodeicon/server   # 275 tests (10 known Windows symlink failures, pre-existing)
-npm run test --workspace @musecodeicon/daemon   # 61 tests
+npm run test --workspace @musecodeicon/ui       # 629 tests
+npm run test --workspace @musecodeicon/web      # 72 tests
+npm run test --workspace @musecodeicon/server   # 377 tests (1 platform-conditional skip)
+npm run test --workspace @musecodeicon/daemon   # 64 tests
 ```
 
 Two environment notes from measuring this on Windows, so a red suite does not send you hunting for a bug:
 
-- Ten `packages/server` file-viewer tests fail with `EPERM` when Node cannot create symlinks (a Developer Mode or elevated shell normally can). Everything else in that suite passes.
+- The `packages/server` file-viewer tests need symlinks; where Node cannot create them (no Developer Mode, no elevation) they fail with `EPERM` instead of passing.
 - The `packages/daemon` WSL probe has two tests that assert what is installed on the machine; they disagree with a machine that has the Windows `muse` installed, or a WSL default distro that differs from the one they assume.
 
 `.github/workflows/test.yml` runs every one of those suites on each push to `main` and on every pull request, so a PR that breaks one shows it. It cannot run the desktop crate, so still run that yourself. The other workflow, `.github/workflows/release.yml`, builds the Windows, macOS and Linux installers on a `v*` tag, launches each bundle it ships to prove it answers its own UI, and verifies the published `SHA256SUMS` against the files it just uploaded. For the desktop crate, run:
@@ -83,6 +83,8 @@ Two environment notes from measuring this on Windows, so a red suite does not se
 cd apps/desktop/src-tauri && cargo check && cargo test
 ```
 
+The shell enables Tauri's `unstable` feature for the embedded browser pane (`src/browser.rs` is the only module that uses it). `Cargo.lock` pins tauri itself: never `cargo update` tauri without re-checking that module against the new multiwebview API first. See `docs/BROWSER.md`.
+
 For UI changes, check light and dark themes and a narrow window, and add a screenshot or short clip to the PR.
 
 ## What gets merged
@@ -90,7 +92,7 @@ For UI changes, check light and dark themes and a narrow window, and add a scree
 - One change per PR, linked to an issue where there is one, with tests where the change has logic in it.
 - Commit subjects are short and plain, and say what changed: `Keep focus in the sidebar after renaming a project`. Add a body only when the "why" isn't obvious.
 - Typo-only PRs, and generated changes the author clearly did not run or read, are closed. Using AI tools is fine; understanding and testing what you submit is on you.
-- Releases are cut from `v*` tags; the newest is `v4.0.0`. Merged contributors are named by handle in the release notes.
+- Releases are cut from `v*` tags; the newest is `v4.1.0`. Merged contributors are named by handle in the release notes.
 
 ## Ground rules
 

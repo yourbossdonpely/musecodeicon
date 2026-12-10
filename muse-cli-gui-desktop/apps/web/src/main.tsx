@@ -2,6 +2,7 @@ import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MuseCodeIconApp, type MuseCodeIconClient } from "@musecodeicon/ui";
 import { Connect } from "./Connect.js";
+import { bindBrowserPane } from "./browserPane.js";
 import { desktopFrame, titlebarOverlay, bindDesktopZoom } from "./frame.js";
 import { bindDesktopLinks } from "./links.js";
 import { appNotifier } from "./notifier.js";
@@ -11,6 +12,7 @@ import "./theme.css";
 
 bindDesktopZoom();
 bindDesktopLinks();
+bindBrowserPane();
 
 const root = document.getElementById("root");
 if (!root) {

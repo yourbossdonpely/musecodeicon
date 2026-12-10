@@ -5,6 +5,8 @@
 #[cfg(windows)]
 mod redraw;
 mod window_state;
+// The embedded browser pane and its commands; the one module the `unstable` multiwebview API touches.
+mod browser;
 
 use std::ffi::OsStr;
 // Unix-only: the PATH augmentation hands OsString values around, and the Windows build never sees those functions.
@@ -600,6 +602,20 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(ServerChild(Arc::new(Mutex::new(None))))
+        .manage(browser::BrowserState::default())
+        .invoke_handler(tauri::generate_handler![
+            browser::browser_show,
+            browser::browser_hide,
+            browser::browser_navigate,
+            browser::browser_back,
+            browser::browser_forward,
+            browser::browser_reload,
+            browser::browser_rect,
+            browser::browser_state,
+            browser::browser_snapshot,
+            browser::browser_console,
+            browser::browser_screenshot,
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             install_zoom_menu(app)?;

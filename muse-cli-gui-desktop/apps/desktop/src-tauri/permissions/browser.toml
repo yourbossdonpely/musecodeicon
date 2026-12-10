@@ -1,0 +1,19 @@
+# Lets the UI drive the embedded browser pane (show, hide, navigate, history,
+# reload, place, snapshot, console, screenshot). Referenced from
+# capabilities/main.json; without it every browser_* invoke is refused.
+[[permission]]
+identifier = "allow-browser-control"
+description = "Drive the embedded browser pane."
+commands.allow = [
+  "browser_show",
+  "browser_hide",
+  "browser_navigate",
+  "browser_back",
+  "browser_forward",
+  "browser_reload",
+  "browser_rect",
+  "browser_state",
+  "browser_snapshot",
+  "browser_console",
+  "browser_screenshot",
+]

@@ -16,6 +16,7 @@ import type {
   RouterStatus,
   RouterView,
   ReasoningEffort,
+  ResearchResult,
   SessionSummary,
   SkillEntry,
   SubagentAction,
@@ -27,6 +28,7 @@ import type {
   WorkflowAction,
   WorktreeView,
 } from "../types.js";
+import { browserBack, browserForward, browserGo, EMPTY_BROWSER_TAB } from "./browser.js";
 import { withSettled } from "./changes.js";
 import { describeTool, modelDisplayName, type RevertStep } from "./format.js";
 import { fileKey, fileTarget, type LineRange } from "./files.js";
@@ -3977,12 +3979,14 @@ export class MuseCodeIconController {
   }
 
   /** The user's MCP servers, for the settings that manage them. */
-  async loadMcpServers(): Promise<void> {
+  async loadMcpServers(quiet = false): Promise<void> {
     try {
       const servers = await this.client.listMcpServers();
       this.update((s) => ({ ...s, mcpServers: servers }));
     } catch (error) {
-      this.toast("error", "Could not load MCP servers", errorMessage(error));
+      if (!quiet) {
+        this.toast("error", "Could not load MCP servers", errorMessage(error));
+      }
     }
   }
 
@@ -4811,7 +4815,7 @@ export class MuseCodeIconController {
 
   private patchPanel(sessionId: string, fn: (panel: FilePanel) => FilePanel): void {
     this.update((s) => {
-      const current = s.filePanels[sessionId] ?? { tabs: [], active: null, tree: true, line: null };
+      const current = s.filePanels[sessionId] ?? { tabs: [], active: null, tree: true, line: null, browser: false };
       return { ...s, filePanels: { ...s.filePanels, [sessionId]: fn(current) } };
     });
   }
@@ -4831,6 +4835,7 @@ export class MuseCodeIconController {
       active: target.path,
       tree: false,
       line: line ?? target.line,
+      browser: false,
     }));
     if (!this.state.prefs.filesOpen) {
       this.setPrefs({ filesOpen: true });
@@ -4839,11 +4844,69 @@ export class MuseCodeIconController {
   }
 
   showFileTree(sessionId: string, tree: boolean): void {
-    this.patchPanel(sessionId, (panel) => ({ ...panel, tree: tree || panel.active === null }));
+    this.patchPanel(sessionId, (panel) => ({ ...panel, tree: tree || panel.active === null, browser: false }));
+  }
+
+  /** Shows the in-app browser tab beside the files, or back to files. Panel state is kept either way. */
+  showBrowser(sessionId: string, open: boolean): void {
+    this.patchPanel(sessionId, (panel) => ({ ...panel, browser: open }));
+  }
+
+  /** Navigates the thread's browser tab, recording history for back/forward. */
+  browserNavigate(sessionId: string, url: string): void {
+    this.update((s) => ({
+      ...s,
+      browserTabs: { ...s.browserTabs, [sessionId]: browserGo(s.browserTabs[sessionId] ?? EMPTY_BROWSER_TAB, url) },
+    }));
+  }
+
+  browserBack(sessionId: string): void {
+    const tab = this.state.browserTabs[sessionId];
+    if (tab) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserBack(tab) } }));
+    }
+  }
+
+  browserForward(sessionId: string): void {
+    const tab = this.state.browserTabs[sessionId];
+    if (tab) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserForward(tab) } }));
+    }
+  }
+
+  /** Syncs the thread's tab to a URL the native pane reached on its own, keeping history. */
+  browserSync(sessionId: string, url: string): void {
+    this.update((s) => {
+      const tab = s.browserTabs[sessionId] ?? EMPTY_BROWSER_TAB;
+      if (tab.current === url) {
+        return s;
+      }
+      return { ...s, browserTabs: { ...s.browserTabs, [sessionId]: { ...tab, current: url } } };
+    });
+  }
+
+  /** Searches the web for the browser tab; failures toast and read as no results. */
+  async researchSearch(query: string): Promise<ResearchResult[]> {
+    try {
+      return await this.client.researchSearch(query);
+    } catch (error) {
+      this.toast("error", "Web search failed", errorMessage(error));
+      return [];
+    }
+  }
+
+  /** Asks the agent about a page: the prompt lands in this thread's composer for review. */
+  askAgentAboutPage(sessionId: string, url: string, context: string | null = null): void {
+    const prompt =
+      context && context.trim()
+        ? `Research this page thoroughly and summarize the key facts with cited sources: ${url}\n\nWhat the page shows right now:\n${context.trim().slice(0, 4000)}`
+        : `Research this page thoroughly and summarize the key facts with cited sources: ${url}`;
+    this.prefillComposer(sessionId, prompt);
+    this.toast("info", "Prompt ready in the composer", "Review it, then Send.");
   }
 
   activateFile(sessionId: string, path: string): void {
-    this.patchPanel(sessionId, (panel) => (panel.tabs.includes(path) ? { ...panel, active: path, tree: false, line: null } : panel));
+    this.patchPanel(sessionId, (panel) => (panel.tabs.includes(path) ? { ...panel, active: path, tree: false, line: null, browser: false } : panel));
   }
 
   /** Closes a tab, discarding its unsaved edit; the view asks first when there is one. */
@@ -4857,7 +4920,7 @@ export class MuseCodeIconController {
       const tabs = panel.tabs.filter((tab) => tab !== path);
       // The neighbour to the left takes over, as in an editor; closing the last tab shows the tree.
       const active = panel.active !== path ? panel.active : (tabs[Math.max(0, index - 1)] ?? null);
-      return { tabs, active, tree: active === null ? true : panel.tree, line: panel.active === path ? null : panel.line };
+      return { tabs, active, tree: active === null ? true : panel.tree, line: panel.active === path ? null : panel.line, browser: panel.browser };
     });
   }
 

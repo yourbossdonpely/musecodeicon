@@ -419,6 +419,16 @@ class FakeClient implements MuseCodeIconClient {
     return `Instructions for ${skillId}.`;
   }
   skillBodyError: Error | null = null;
+  researchValue: Array<{ url: string; title: string; snippet: string }> = [];
+  researchError: Error | null = null;
+  async researchSearch(_query: string) {
+    if (this.researchError) {
+      const error = this.researchError;
+      this.researchError = null;
+      throw error;
+    }
+    return this.researchValue;
+  }
   figmaMetaValue: { title: string | null; author: string | null; url: string } | null = null;
   async figmaMeta(url: string) {
     return this.figmaMetaValue ?? { title: `Design at ${url}`, author: "Figma", url };
@@ -2942,19 +2952,105 @@ describe("MuseCodeIconController", () => {
 
     assert.equal(controller.openFile("s1", "/work/app/src/app.js:4-5"), true);
     assert.equal(controller.store.get().prefs.filesOpen, true, "opening a file shows the viewer");
-    assert.deepEqual(panel(), { tabs: ["src/app.js"], active: "src/app.js", tree: false, line: { start: 4, end: 5 } });
+    assert.deepEqual(panel(), { tabs: ["src/app.js"], active: "src/app.js", tree: false, line: { start: 4, end: 5 }, browser: false });
     controller.openFile("s1", "README.md");
     controller.openFile("s1", "src/app.js");
     assert.deepEqual(panel()?.tabs, ["src/app.js", "README.md"], "an open file is not opened twice");
     assert.equal(panel()?.active, "src/app.js");
 
     controller.closeFile("s1", "src/app.js");
-    assert.deepEqual(panel(), { tabs: ["README.md"], active: "README.md", tree: false, line: null });
+    assert.deepEqual(panel(), { tabs: ["README.md"], active: "README.md", tree: false, line: null, browser: false });
     controller.closeFile("s1", "README.md");
-    assert.deepEqual(panel(), { tabs: [], active: null, tree: true, line: null });
+    assert.deepEqual(panel(), { tabs: [], active: null, tree: true, line: null, browser: false });
     assert.equal(controller.openFile("s1", "https://github.com/yourbossdonpely/musecodeicon"), false, "a web link is not a file");
     controller.toggleFiles();
     assert.equal(controller.store.get().prefs.filesOpen, false);
+    stop();
+  });
+
+  it("toggles the browser tab without losing the files panel", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    controller.openFile("s1", "README.md");
+    controller.showBrowser("s1", true);
+    const panel = () => controller.store.get().filePanels["s1"];
+    assert.equal(panel()?.browser, true);
+    assert.deepEqual(panel()?.tabs, ["README.md"], "the files wait underneath the browser");
+    controller.showBrowser("s1", false);
+    assert.equal(panel()?.browser, false);
+    assert.equal(panel()?.active, "README.md");
+    controller.showBrowser("s1", true);
+    controller.showFileTree("s1", true);
+    assert.equal(panel()?.browser, false, "the tree button leaves the browser");
+    controller.showBrowser("s1", true);
+    controller.activateFile("s1", "README.md");
+    assert.equal(panel()?.browser, false, "a file tab leaves the browser");
+    stop();
+  });
+
+  it("navigates browser history per thread", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    const tab = (id: string) => controller.store.get().browserTabs[id];
+    controller.browserNavigate("s1", "https://example.com/a");
+    controller.browserNavigate("s1", "https://example.com/b");
+    assert.deepEqual(tab("s1"), { current: "https://example.com/b", back: ["https://example.com/a"], fwd: [] });
+    controller.browserBack("s1");
+    assert.equal(tab("s1")?.current, "https://example.com/a");
+    controller.browserBack("s1");
+    assert.equal(tab("s1")?.current, "https://example.com/a", "back at the start is a no-op");
+    controller.browserForward("s1");
+    assert.equal(tab("s1")?.current, "https://example.com/b");
+    controller.browserForward("s1");
+    assert.equal(tab("s1")?.current, "https://example.com/b", "forward at the end is a no-op");
+    controller.browserNavigate("s2", "https://example.org/");
+    assert.equal(tab("s2")?.current, "https://example.org/", "each thread keeps its own tab");
+    assert.equal(tab("s1")?.current, "https://example.com/b");
+    stop();
+  });
+
+  it("searches the web through the client and toasts failures as no results", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    client.researchValue = [{ url: "https://example.com/a", title: "A", snippet: "First." }];
+    assert.deepEqual(await controller.researchSearch("opencode"), client.researchValue);
+    client.researchError = new Error("offline");
+    assert.deepEqual(await controller.researchSearch("opencode"), []);
+    assert.match(controller.store.get().toasts.at(-1)?.title ?? "", /Web search failed/);
+    stop();
+  });
+
+  it("asks the agent about a page by prefilling the composer", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    controller.askAgentAboutPage("s1", "https://example.com/a");
+    assert.deepEqual(controller.store.get().draftHandoff, {
+      key: "s1",
+      text: "Research this page thoroughly and summarize the key facts with cited sources: https://example.com/a",
+    });
+    assert.match(controller.store.get().toasts.at(-1)?.title ?? "", /Prompt ready in the composer/);
+    controller.askAgentAboutPage("s1", "https://example.com/a", "Title: A\n# First");
+    const handoff = controller.store.get().draftHandoff;
+    assert.ok(handoff?.text.includes("https://example.com/a"), "the address stays first");
+    assert.ok(handoff?.text.includes("What the page shows right now:\nTitle: A\n# First"), "the snapshot rides along");
+    controller.askAgentAboutPage("s1", "https://example.com/a", "   ");
+    assert.equal(controller.store.get().draftHandoff?.text, "Research this page thoroughly and summarize the key facts with cited sources: https://example.com/a");
+    stop();
+  });
+
+  it("syncs the tab to URLs the native pane reaches on its own", async () => {
+    const client = new FakeClient();
+    const { controller, stop } = await started(client);
+    controller.browserNavigate("s1", "https://example.com/a");
+    controller.browserNavigate("s1", "https://example.com/b");
+    controller.browserSync("s1", "https://example.com/c");
+    assert.deepEqual(controller.store.get().browserTabs["s1"], {
+      current: "https://example.com/c",
+      back: ["https://example.com/a"],
+      fwd: [],
+    });
+    controller.browserSync("s9", "https://example.com/a");
+    assert.deepEqual(controller.store.get().browserTabs["s9"], { current: "https://example.com/a", back: [], fwd: [] });
     stop();
   });
 
@@ -3694,6 +3790,10 @@ describe("MuseCodeIconController", () => {
     client.mcpError = new Error("daemon away");
     await controller.loadMcpServers();
     assert.equal(controller.store.get().toasts.at(-1)?.title, "Could not load MCP servers");
+    const toasts = controller.store.get().toasts.length;
+    client.mcpError = new Error("daemon away");
+    await controller.loadMcpServers(true);
+    assert.equal(controller.store.get().toasts.length, toasts, "a quiet load fails silently for status lines");
     stop();
   });
 

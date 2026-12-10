@@ -69,6 +69,7 @@ import {
   type SshRunFn,
 } from "./ssh.js";
 import { buildThreadTitlePrompt, deriveTitle, parseExecTitle, sanitizeThreadTitle } from "./threadTitles.js";
+import { searchWeb } from "./research.js";
 import { POLISH_MAX_CHARS, buildPolishPrompt, isPolishMode, sanitizePolish } from "./polish.js";
 import { extractSymbols, symbolSnippet } from "./symbols.js";
 import { importOmpUsage, resolveOmpSessionsDirs } from "./ompUsage.js";
@@ -1825,6 +1826,23 @@ export class MuseCodeIconServer {
         throw new HttpError(400, "That is not a Figma design, file, prototype or board link.");
       }
       this.json(res, 200, await this.figmaMeta(url));
+      return true;
+    }
+    if (method === "POST" && path === "/api/research/search") {
+      const body = await this.readBody(req);
+      const query = str(body["query"])?.trim() ?? "";
+      if (!query) {
+        throw new HttpError(400, "A search query is required.");
+      }
+      try {
+        const results = await searchWeb(query, {
+          apiKey: process.env["TINYFISH_API_KEY"],
+          fetchImpl: this.fetchImpl,
+        });
+        this.json(res, 200, { results });
+      } catch (error) {
+        throw new HttpError(502, error instanceof Error ? error.message : "Web search failed.");
+      }
       return true;
     }
     if (method === "GET" && path === "/api/mcp") {

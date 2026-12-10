@@ -13,7 +13,7 @@
 
 ![MuseCodeIcon: start a thread in a project, black theme with gold accents](docs/assets/app-home.png)
 
-**Download:** [MuseCodeIcon v4.0.0](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.0.0) — `MuseCodeIcon_4.0.0_x64-setup.exe` for Windows, `MuseCodeIcon_4.0.0_amd64.AppImage` plus `.deb` and `.rpm` for Linux, and `MuseCodeIcon_4.0.0_universal.dmg` for macOS (Apple Silicon and Intel). The app updates itself in-app (Settings → Updates) — on macOS and Linux since 0.23.8, on Windows since 3.2.1, so Windows installs on 3.2.0 or earlier need one manual install first. The Windows installer is self-signed with the author's certificate (untrusted root, so SmartScreen still warns on first run: More info → Run anyway); macOS is ad-hoc signed, not notarized, so read the platform notes below before the first launch. Building from source still works too (see [From source](#from-source)).
+**Download:** [MuseCodeIcon v4.1.0](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.1.0) — `MuseCodeIcon_4.1.0_x64-setup.exe` for Windows, `MuseCodeIcon_4.1.0_amd64.AppImage` plus `.deb` and `.rpm` for Linux, and `MuseCodeIcon_4.1.0_universal.dmg` for macOS (Apple Silicon and Intel). The app updates itself in-app (Settings → Updates) — on macOS and Linux since 0.23.8, on Windows since 3.2.1, so Windows installs on 3.2.0 or earlier need one manual install first. The Windows installer is self-signed with the author's certificate (untrusted root, so SmartScreen still warns on first run: More info → Run anyway); macOS is ad-hoc signed, not notarized, so read the platform notes below before the first launch. Building from source still works too (see [From source](#from-source)).
 
 You need the `muse` CLI installed and signed in (`muse login`) on a Muse Code plan or pay-as-you-go billing. 
 
@@ -23,7 +23,7 @@ You need the `muse` CLI installed and signed in (`muse login`) on a Muse Code pl
 [![Muse Code](https://img.shields.io/badge/powered_by-Muse%20Code%20CLI%20(MSP)-0668E1.svg)](https://developer.meta.com/ai/products/muse-code)
 [![Contributors](https://img.shields.io/github/contributors/yourbossdonpely/musecodeicon.svg)](https://github.com/yourbossdonpely/musecodeicon/graphs/contributors)
 
-> 🏆 **Why MuseCodeIcon.** More features than any other Muse GUI — including [Helicon](https://github.com/HarjjotSinghh/helicon), which hasn't shipped since v0.23.6: **30+ exclusive features** no other Muse GUI has together. **Scheduled prompts** that run themselves · **skill folders + automatic loading** that reads your prompt and loads the matching skill for you · **MCP server manager** · **one-click review pass** · **terminal card** · **message edit + rollback** · **task modes** (build/supervised/plan/research/debug) · **follow-up chips** · **read aloud** · **share links** · **syntax diagnostics** · **bare-path auto-attach** · **prompt history + templates** · **turn timeline** · **checkpoints + undo** · **queued message edit + send-now** · **file tree icon colors** · **session handoff** · **worktree manager** · **@-symbol mentions** · **usage forecasting** · **apply review findings** · **bulk thread ops**. Full list in [Idea](#idea).
+> 🏆 **Why MuseCodeIcon.** More features than any other Muse GUI — including [Helicon](https://github.com/HarjjotSinghh/helicon), which hasn't shipped since v0.23.6: **30+ exclusive features** no other Muse GUI has together. **Scheduled prompts** that run themselves · **skill folders + automatic loading** that reads your prompt and loads the matching skill for you · **MCP server manager** · **one-click review pass** · **terminal card** · **message edit + rollback** · **task modes** (build/supervised/plan/research/debug) · **follow-up chips** · **read aloud** · **share links** · **syntax diagnostics** · **bare-path auto-attach** · **prompt history + templates** · **turn timeline** · **checkpoints + undo** · **queued message edit + send-now** · **file tree icon colors** · **session handoff** · **worktree manager** · **@-symbol mentions** · **usage forecasting** · **apply review findings** · **bulk thread ops** · **in-app browser + web research**. Full list in [Idea](#idea).
 
 > **MuseCodeIcon** - home of the Muses. An open-source desktop + web ADE for Meta's **Muse Code CLI** (`muse`), in the spirit of the Claude Code desktop app and the Codex / ChatGPT desktop app.
 
@@ -115,6 +115,7 @@ Muse Code today is terminal-only (`muse`, on macOS, Linux and Windows). MuseCode
 - **Router providers** - add LM Studio, OpenRouter or any OpenAI-compatible endpoint in Settings; a loopback adapter translates between Muse's provider protocol and Chat Completions, and the model picker grows one column per router only while that router is configured, enabled and passing its health check
 - **Every skill, searchable** - `/skill` searches and invokes the whole library on this machine, not the first thousand folders, and the index behind it refreshes without rescanning
 - **Auto-follow** - a long-running turn glides back to the latest after two idle minutes up-thread
+- **In-app browser + web research** - a globe button beside the file tree opens a real browser tab per thread; questions search the web (TinyFish, keyless) and every page can be handed to the agent with its content attached (see [docs/BROWSER.md](docs/BROWSER.md))
 
 ## Architecture
 
@@ -175,19 +176,20 @@ apps/web         same UI against a remote daemon
 - [x] "Muse needs attention" banner clears itself on recovery (`v3.5.7`)
 - [x] Fresh plans reopen their panel on their own (`v3.5.8`)
 - [x] Official OpenAI SDK for routers, pending prompts in place, thread loading indicator, provider + skill upgrades from the OpenCode playbook (`v4.0.0`)
+- [x] Native browser pane + TinyFish web research (`v4.1.0`)
 - [ ] Post-v1: mobile relay to steer running sessions from a phone
 
 ## Install
 
-Windows: download [`MuseCodeIcon_4.0.0_x64-setup.exe`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.0.0/MuseCodeIcon_4.0.0_x64-setup.exe) from the [v4.0.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.0.0), or build one from source (see [From source](#from-source)) — it lands in `apps/desktop/src-tauri/target/release/bundle/nsis/`. **Not** the 58 KB `MuseCLIGUI.exe` attached to the older `v2.6.x` releases: that is the bridge GUI's launcher, needs `muse-bridge.js` and `gui/` beside it, and stops with `Missing file: ...muse-bridge.js` if you run it alone. The desktop installer is self-signed with the author's certificate (DigiCert timestamped, untrusted root — SmartScreen still warns that the publisher is unknown, so click More info, then Run anyway). From 3.2.1 on, the app checks for updates itself on Windows — see Settings → Updates. (On 3.2.0 or earlier? Install 4.0.0 once from here; those versions cannot update themselves.)
+Windows: download [`MuseCodeIcon_4.1.0_x64-setup.exe`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.1.0/MuseCodeIcon_4.1.0_x64-setup.exe) from the [v4.1.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.1.0), or build one from source (see [From source](#from-source)) — it lands in `apps/desktop/src-tauri/target/release/bundle/nsis/`. **Not** the 58 KB `MuseCLIGUI.exe` attached to the older `v2.6.x` releases: that is the bridge GUI's launcher, needs `muse-bridge.js` and `gui/` beside it, and stops with `Missing file: ...muse-bridge.js` if you run it alone. The desktop installer is self-signed with the author's certificate (DigiCert timestamped, untrusted root — SmartScreen still warns that the publisher is unknown, so click More info, then Run anyway). From 3.2.1 on, the app checks for updates itself on Windows — see Settings → Updates. (On 3.2.0 or earlier? Install 4.1.0 once from here; those versions cannot update themselves.)
 
 MuseCodeIcon bundles its own Node.js, so you only need Muse Code for Windows (`irm https://dev.meta.ai/install.ps1 | iex` in PowerShell) with `muse login` done once. Already run Muse inside WSL2? MuseCodeIcon uses that when native Muse is not installed; set `MUSECODEICON_MUSE_RUNTIME=wsl` to keep WSL when both are, and `MUSECODEICON_WSL_DISTRO=<name>` (for example `Ubuntu-24.04`) to pick the distro instead of WSL's default. MuseCodeIcon uses the login you already have and never stores credentials of its own.
 
-macOS: download `MuseCodeIcon_4.0.0_universal.dmg` from the [v4.0.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.0.0). It runs on Apple Silicon and Intel and is not Apple-notarized. On macOS 15 or later, open MuseCodeIcon once, click Done on the warning, then go to System Settings > Privacy & Security and click Open Anyway. On macOS 14 or earlier, right-click the app, then Open. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/MuseCodeIcon.app`.
+macOS: download `MuseCodeIcon_4.1.0_universal.dmg` from the [v4.1.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.1.0). It runs on Apple Silicon and Intel and is not Apple-notarized. On macOS 15 or later, open MuseCodeIcon once, click Done on the warning, then go to System Settings > Privacy & Security and click Open Anyway. On macOS 14 or earlier, right-click the app, then Open. Or, in Terminal: `xattr -dr com.apple.quarantine /Applications/MuseCodeIcon.app`.
 
 MuseCodeIcon bundles its own Node.js, so you only need the `muse` CLI (`curl -fsSL https://dev.meta.ai/install.sh | bash`) with `muse login` done once, however you installed it. MuseCodeIcon uses the login you already have and never stores credentials of its own.
 
-Linux: download `MuseCodeIcon_4.0.0_amd64.AppImage` from the [v4.0.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.0.0); the same release carries `.deb` and `.rpm` packages for distro installs. The AppImage runs on most distributions (it needs FUSE, `libfuse2`, on some of them). Before the first launch, make it executable and run it (`chmod +x MuseCodeIcon_*.AppImage`, then `./MuseCodeIcon_*.AppImage`), or right-click it in your file manager and allow executing it as a program.
+Linux: download `MuseCodeIcon_4.1.0_amd64.AppImage` from the [v4.1.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.1.0); the same release carries `.deb` and `.rpm` packages for distro installs. The AppImage runs on most distributions (it needs FUSE, `libfuse2`, on some of them). Before the first launch, make it executable and run it (`chmod +x MuseCodeIcon_*.AppImage`, then `./MuseCodeIcon_*.AppImage`), or right-click it in your file manager and allow executing it as a program.
 
 MuseCodeIcon bundles its own Node.js, so you only need the `muse` CLI (`curl -fsSL https://dev.meta.ai/install.sh | bash`) with `muse login` done once, however you installed it. MuseCodeIcon uses the login you already have and never stores credentials of its own.
 
@@ -197,7 +199,7 @@ Scope: the desktop app only (Windows, macOS, Linux). There is no VS Code, Cursor
 
 ## Docs
 
-This copy has no landing site, guides site, or per-feature docs pages; nothing outside this folder is linked from here. What is here: this README, [`BUILD-LOG.md`](BUILD-LOG.md) — what was copied from upstream, the rename, the updater removal, the Node-sidecar tar fix, the exact build commands and their output, test counts, and the open release blockers — [CONTRIBUTING.md](CONTRIBUTING.md), and the screenshots in `docs/assets/`, captured from this build.
+This copy has no landing site, guides site, or per-feature docs pages; nothing outside this folder is linked from here. What is here: this README, [`BUILD-LOG.md`](BUILD-LOG.md) — what was copied from upstream, the rename, the updater removal, the Node-sidecar tar fix, the exact build commands and their output, test counts, and the open release blockers — [CONTRIBUTING.md](CONTRIBUTING.md), the subsystem notes in `docs/` ([PROTOCOL.md](docs/PROTOCOL.md), [SKILLS.md](docs/SKILLS.md), [BROWSER.md](docs/BROWSER.md)), and the screenshots in `docs/assets/`, captured from this build.
 
 ## From source
 
@@ -262,6 +264,8 @@ Your code, prompts, threads and files stay where they are: MuseCodeIcon talks to
 your own login, and keeps its state in SQLite beside it. There is no account and no analytics in the app.
 
 The desktop app contacts the GitHub release server only to check for updates (on launch and every six hours, pausable in Settings → Updates). Those requests carry no identity, and there is no install-counting telemetry.
+
+Two features reach further, only when you use them: browsing a page loads it from its own server, like any browser; and a web-research query in the browser tab is sent to TinyFish (`agent.tinyfish.ai`), keyless by default or with your `TINYFISH_API_KEY` when set. Nothing else about your projects rides along with either.
 
 ## Legal
 

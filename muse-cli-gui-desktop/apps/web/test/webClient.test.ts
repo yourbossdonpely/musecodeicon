@@ -88,6 +88,26 @@ describe("web client", () => {
     assert.deepEqual(world.replaced, ["/"]);
   });
 
+  it("searches the web through the research route", async () => {
+    const world = browser();
+    (globalThis as Record<string, unknown>)["fetch"] = async (target: string, init?: RequestInit) => {
+      world.calls.push({ url: target, init });
+      return new Response(JSON.stringify({ results: [{ url: "https://example.com/a", title: "A", snippet: "First." }] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const { WebMuseCodeIconClient } = await freshClient();
+
+    const results = await new WebMuseCodeIconClient().researchSearch("opencode");
+
+    assert.deepEqual(results, [{ url: "https://example.com/a", title: "A", snippet: "First." }]);
+    const call = world.calls.at(-1);
+    assert.equal(call?.url, "/api/research/search");
+    assert.equal(call?.init?.method, "POST");
+    assert.deepEqual(JSON.parse(String(call?.init?.body)), { query: "opencode" });
+  });
+
   it("sends the token as a header, never in the path", async () => {
     const world = browser({ stored: { "musecodeicon:daemon": JSON.stringify({ base: "", token: "secret" }) } });
     const { WebMuseCodeIconClient } = await freshClient();

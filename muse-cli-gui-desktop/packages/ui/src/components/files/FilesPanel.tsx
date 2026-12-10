@@ -1,4 +1,4 @@
-import { ArrowSquareOutIcon, ArrowsClockwiseIcon, AtIcon, CaretRightIcon, CodeIcon, CopyIcon, EyeIcon, FileAudioIcon, FileCodeIcon, FileIcon, FileImageIcon, FileTextIcon, FileTxtIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, MagnifyingGlassIcon, PuzzlePieceIcon, TreeViewIcon, XIcon } from "../ui/icons.js";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon, AtIcon, CaretRightIcon, CodeIcon, CopyIcon, EyeIcon, FileAudioIcon, FileCodeIcon, FileIcon, FileImageIcon, FileTextIcon, FileTxtIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MagnifyingGlassIcon, PuzzlePieceIcon, TreeViewIcon, XIcon } from "../ui/icons.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
@@ -12,6 +12,7 @@ import { DEFAULT_FILES_WIDTH } from "../../model/store.js";
 import type { FileContent, FileEntry } from "../../types.js";
 import { FileLinksContext, Markdown, languageFromPath, type FileLinks } from "../ui/Markdown.js";
 import { SkillFolderForm, WorkspaceSkills } from "../skills/SkillsPanel.js";
+import { BrowserView } from "./BrowserView.js";
 import { ContextMenuContent, ContextMenuItem, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger, Tip } from "../ui/overlays.js";
 import { Button, IconButton, Spinner, cn, isMac } from "../ui/primitives.js";
 import { highlight } from "sugar-high";
@@ -51,6 +52,7 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
   const noDrag = useOverlayDragProps("off");
   const tabs = panel?.tabs ?? [];
   const active = panel?.active ?? null;
+  const browsing = panel?.browser ?? false;
   const showTree = !panel || panel.tree || !active;
   const close = (path: string) => {
     const dirty = drafts[fileKey(props.cwd, path)];
@@ -70,12 +72,22 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
         <Tip label={showTree ? "Back to the open file" : "Show files"}>
           <IconButton
             label={showTree ? "Back to the open file" : "Show files"}
-            active={showTree}
+            active={showTree && !browsing}
             disabled={showTree && !active}
             onClick={() => controller.showFileTree(props.sessionId, !showTree)}
             {...noDrag}
           >
             <TreeViewIcon size={15} />
+          </IconButton>
+        </Tip>
+        <Tip label={browsing ? "Back to files" : "Open the browser"}>
+          <IconButton
+            label={browsing ? "Back to files" : "Open the browser"}
+            active={browsing}
+            onClick={() => controller.showBrowser(props.sessionId, !browsing)}
+            {...noDrag}
+          >
+            <GlobeIcon size={15} />
           </IconButton>
         </Tip>
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" {...noDrag}>
@@ -121,7 +133,9 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
         </Tip>
       </header>
       <div className="min-h-0 flex-1">
-        {showTree ? (
+        {browsing ? (
+          <BrowserView sessionId={props.sessionId} />
+        ) : showTree ? (
           <FileTree sessionId={props.sessionId} cwd={props.cwd} />
         ) : active ? (
           <FileView key={active} sessionId={props.sessionId} cwd={props.cwd} path={active} line={panel?.line ?? null} />

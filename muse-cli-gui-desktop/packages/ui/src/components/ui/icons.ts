@@ -16,6 +16,7 @@ export { ArrowElbowDownLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowElbo
 export { ArrowElbowLeftUpIcon } from "@phosphor-icons/react/dist/csr/ArrowElbowLeftUp";
 export { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 export { ArrowLineDownIcon } from "@phosphor-icons/react/dist/csr/ArrowLineDown";
+export { ArrowRightIcon } from "@phosphor-icons/react/dist/csr/ArrowRight";
 export { ArrowSquareOutIcon } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 export { ArrowUUpLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowUUpLeft";
 export { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";

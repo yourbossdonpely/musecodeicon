@@ -471,6 +471,45 @@ export interface SkillFeedView {
   pulledAt: number | null;
 }
 
+/** One web research hit for the in-app browser tab. */
+export interface ResearchResult {
+  url: string;
+  title: string;
+  snippet: string;
+}
+
+/** A pane rectangle in logical pixels, as the UI measures it. */
+export interface BrowserPaneRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The desktop shell's native browser pane, injected by the host app. Null everywhere else
+ * (demo, plain browser), where the tab falls back to an iframe. All methods reject when the
+ * pane is missing, so the view treats any failure as "no native pane".
+ */
+export interface NativeBrowserPane {
+  show(url: string | null, rect: BrowserPaneRect): Promise<unknown>;
+  hide(): Promise<unknown>;
+  navigate(url: string): Promise<unknown>;
+  back(): Promise<unknown>;
+  forward(): Promise<unknown>;
+  reload(): Promise<unknown>;
+  setRect(rect: BrowserPaneRect): Promise<unknown>;
+  /** The page as JSON: address, title, headings, links, buttons, text. */
+  snapshot(): Promise<string>;
+  /** The console and error ring as JSON. */
+  console(): Promise<string>;
+  /** A PNG data URL of the pane; Windows only. */
+  screenshot(): Promise<string>;
+  onNavigated(callback: (url: string) => void): () => void;
+  onLoaded(callback: (url: string) => void): () => void;
+  onTitle(callback: (title: string) => void): () => void;
+}
+
 /** One MCP server from the user's own settings, as `muse mcp list` reports it. */
 export interface McpServerView {
   name: string;

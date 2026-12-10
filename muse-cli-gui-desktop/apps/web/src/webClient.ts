@@ -37,6 +37,7 @@ import {
   type ModelOverrideView,
   type ProvidersSnapshot,
   type ReasoningEffort,
+  type ResearchResult,
   type RouterKind,
   type RouterStatus,
   type RouterView,
@@ -528,6 +529,10 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async skillBody(cwd: string, skillId: string): Promise<string> {
     return (await call<{ body: string }>("GET", `/api/slash/skill?cwd=${enc(cwd)}&id=${enc(skillId)}`)).body;
+  }
+
+  async researchSearch(query: string): Promise<ResearchResult[]> {
+    return (await call<{ results: ResearchResult[] }>("POST", "/api/research/search", { query })).results;
   }
 
   async figmaMeta(url: string): Promise<{ title: string | null; author: string | null; url: string }> {

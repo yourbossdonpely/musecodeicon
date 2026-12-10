@@ -161,6 +161,8 @@ export interface FilePanel {
   tree: boolean;
   /** Lines a link pointed at in the active file, to scroll to and mark. */
   line: import("./files.js").LineRange | null;
+  /** The panel shows the browser tab instead of files; file state underneath is kept. */
+  browser: boolean;
 }
 
 /** An edit not yet saved, with the version of the file it started from. */
@@ -327,6 +329,8 @@ export interface AppState {
   planUsageByAccount: import("../types.js").PlanUsageByAccount;
   /** Each thread's file viewer. */
   filePanels: Record<string, FilePanel>;
+  /** In-app browser tabs by thread; absent until first opened. */
+  browserTabs: Record<string, import("./browser.js").BrowserTabState>;
   /** Unsaved edits, by `fileKey(cwd, path)`. */
   fileDrafts: Record<string, FileDraft>;
   /** Bumped when Muse edits a file, so an open view of it reloads. By `fileKey(cwd, path)`. */
@@ -387,6 +391,7 @@ export function initialState(prefs: Prefs): AppState {
     accountLogin: null,
     planUsageByAccount: {},
     filePanels: {},
+    browserTabs: {},
     fileDrafts: {},
     fileVersions: {},
     fileTreeOpen: {},

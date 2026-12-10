@@ -1589,6 +1589,68 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   as documented); the release body opens with "What's new in 4.0.0" and the notes above;
   `/releases/latest` points at `v4.0.0`.
 
+## In-app browser tab + TinyFish web research (unreleased)
+
+- **What:** a globe button beside the file-tree icon opens an in-app browser tab
+  per thread (omnibox, back/forward, per-thread history, always-visible "open
+  externally"); non-URL input runs TinyFish web research and lists hits with
+  open + "ask the agent" actions, which prefill the thread's composer.
+- **Why this shape:** opencode's browser stack is Electron + CDP, which has no
+  Tauri path, so the visible tab is an iframe with its own history stack
+  (SOP-safe). Agent browsing during jobs stays with the already-wired `browse`
+  MCP (verified enabled, `muse mcp list`), surfaced as a status line in the
+  tab; the tab adds visibility plus the ask-agent handoff.
+- **Server:** `packages/server/src/research.ts` speaks TinyFish's MCP endpoint
+  (`POST https://agent.tinyfish.ai/mcp`, `tools/call` for `search`, keyless by
+  default, `initialize` + `Mcp-Session-Id` when `TINYFISH_API_KEY` is set, 25 s
+  timeout, 256 KB cap), behind `POST /api/research/search` (400 blank, 502
+  upstream). `ResearchResult` threads through `MuseCodeIconClient`, the web
+  client, the demo client and `FakeClient`.
+- **UI details:** `BrowserView.tsx`; `FilePanel.browser` keeps files state
+  underneath; tree/file clicks leave the browser; `loadMcpServers(quiet)` lets
+  the status line fail silently (demo shows "unknown", no toast).
+- **Verified:** UI 626/626, web 72/72, server 377 (376 pass, 1 pre-existing
+  skip); live keyless probe returned 10 hits with exactly the parsed
+  `url/title/snippet` fields; four headless-Edge demo screenshots inspected
+  (files header, empty tab, results, a real page in the frame).
+- **Not committed:** all of the above is uncommitted post-4.0.0 work, awaiting
+  the user's release word.
+
+## Native embedded browser pane (unreleased)
+
+- **What:** the browser tab's page is now a real native webview floating over the
+  files panel (Tauri multiwebview, `Window::add_child`), not an iframe — every
+  site loads, with address bar, back/forward/reload, per-thread pages, console
+  hooks, page snapshots and Windows screenshots. The iframe stays as the
+  fallback (demo, plain browsers, any pane failure).
+- **Rust (`apps/desktop/src-tauri/src/browser.rs`, the only `unstable` module):**
+  11 commands (`browser_show/hide/navigate/back/forward/reload/rect/state/
+  snapshot/console/screenshot`), `browser://navigated|loaded|title` events, new-
+  window links escape to the system browser, non-http(s) URLs are refused.
+  Permissions in `permissions/browser.toml`, granted in `capabilities/main.json`.
+- **Frontend:** `NativeBrowserPane` interface + `get/setBrowserPane` holder in
+  the UI package, Tauri implementation in `apps/web/src/browserPane.ts`;
+  `BrowserView` shows/hides/places the pane, syncs URLs from its events, and
+  asks the agent with a snapshot-derived page context attached.
+- **Agent side (answers the opencode-parity question):** the agent browses with
+  the `browse` MCP (verified live: open, title read, 52 KB screenshot,
+  accessibility snapshot, tab close without residue). The embedded pane is the
+  human's browser; snapshots bridge pages to the agent through ask-agent.
+- **Found while verifying:** `browser_show` first answered a racy `about:blank`
+  (now answers the requested URL); screenshots must BitBlt the screen —
+  PrintWindow paints WebView2 black — so the window must be on top, as it is in
+  every real flow; debug runs need their own `WEBVIEW2_USER_DATA_FOLDER` next
+  to a running installed app, and orphaned sidecars lock the target dir.
+- **Verified:** Rust 20/20, UI 629/629, web 72/72, server 376 + 1 pre-existing
+  skip; 18/18 live-app command checks over CDP; screenshot pixels inspected
+  (real page); 11/11 view-wiring checks with an injected fake pane; research
+  route live (10 real TinyFish hits). Window state backed up and restored; the
+  user's running app was never touched. Uncommitted, awaiting release word.
+- **Docs:** `docs/BROWSER.md` covers the subsystem (research API, pane commands
+  and events, agent story, contributor notes); README gains the feature bullet,
+  roadmap line, TinyFish disclosure and docs inventory; CONTRIBUTING's suite
+  counts and desktop pin rule are current.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

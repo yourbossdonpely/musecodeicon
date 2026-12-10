@@ -1,0 +1,105 @@
+/** Pure helpers for the in-app browser tab: URL handling and per-thread nav history. */
+
+export interface BrowserTabState {
+  current: string | null;
+  back: string[];
+  fwd: string[];
+}
+
+export const EMPTY_BROWSER_TAB: BrowserTabState = { current: null, back: [], fwd: [] };
+
+const MAX_HISTORY = 50;
+
+/** Adds https:// when the scheme is missing; trims whitespace. */
+export function normalizeUrl(raw: string): string {
+  const text = raw.trim();
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    return text;
+  }
+  return `https://${text}`;
+}
+
+/** True when the omnibox text reads as a search query rather than an address. */
+export function isSearchQuery(raw: string): boolean {
+  const text = raw.trim();
+  if (!text) {
+    return true;
+  }
+  if (/\s/.test(text)) {
+    return true;
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    return false;
+  }
+  // Bare hosts need a dot and no leading/trailing dot; localhost is an address.
+  const host = text.split("/")[0] ?? "";
+  if (host.toLowerCase() === "localhost" || host.toLowerCase().startsWith("localhost:")) {
+    return false;
+  }
+  return !(host.includes(".") && !host.startsWith(".") && !host.endsWith("."));
+}
+
+/** Navigate: pushes the current page back, clears forward, caps history. */
+export function browserGo(state: BrowserTabState, url: string): BrowserTabState {
+  if (url === state.current) {
+    return state;
+  }
+  const back = state.current ? [...state.back, state.current].slice(-MAX_HISTORY) : state.back;
+  return { current: url, back, fwd: [] };
+}
+
+/** Back/forward move the cursor; no-ops at either end return the state as-is. */
+export function browserBack(state: BrowserTabState): BrowserTabState {
+  if (state.back.length === 0 || !state.current) {
+    return state;
+  }
+  const previous = state.back[state.back.length - 1] as string;
+  return { current: previous, back: state.back.slice(0, -1), fwd: [state.current, ...state.fwd].slice(0, MAX_HISTORY) };
+}
+
+export function browserForward(state: BrowserTabState): BrowserTabState {
+  if (state.fwd.length === 0 || !state.current) {
+    return state;
+  }
+  const [next, ...rest] = state.fwd as [string, ...string[]];
+  return { current: next, back: [...state.back, state.current].slice(-MAX_HISTORY), fwd: rest };
+}
+
+/** Renders a native pane snapshot as ask-agent prompt context; unparseable input reads as none. */
+export function pageContextFromSnapshot(raw: string): string | null {
+  let snap: unknown;
+  try {
+    snap = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!snap || typeof snap !== "object") {
+    return null;
+  }
+  const record = snap as Record<string, unknown>;
+  const lines: string[] = [];
+  if (typeof record["title"] === "string" && record["title"].trim()) {
+    lines.push(`Title: ${record["title"].trim()}`);
+  }
+  if (Array.isArray(record["headings"])) {
+    for (const heading of record["headings"].slice(0, 10)) {
+      if (typeof heading === "string" && heading.trim()) {
+        lines.push(`# ${heading.trim()}`);
+      }
+    }
+  }
+  if (Array.isArray(record["links"])) {
+    for (const link of record["links"].slice(0, 20)) {
+      if (link && typeof link === "object") {
+        const item = link as Record<string, unknown>;
+        if (typeof item["text"] === "string" && typeof item["href"] === "string") {
+          lines.push(`- ${item["text"].trim().slice(0, 120)} (${item["href"].slice(0, 300)})`);
+        }
+      }
+    }
+  }
+  if (typeof record["text"] === "string" && record["text"].trim()) {
+    lines.push("---", record["text"].trim().slice(0, 2500));
+  }
+  return lines.length > 0 ? lines.join("\n") : null;
+}
