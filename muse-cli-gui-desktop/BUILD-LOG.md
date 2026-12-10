@@ -1576,6 +1576,19 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   app's `Cargo.lock` line and `tauri.conf.json`; changelog entry added; desktop and root README
   download links and roadmap moved on.
 
+### v4.0.0 shipped
+
+- **Tag `v4.0.0`**, run `48480868596`: guard, desktop-windows, desktop-macos, desktop-linux, notes and
+  checksums — all six green first try.
+- **16 assets**: `MuseCodeIcon_4.0.0_universal.dmg`, `MuseCodeIcon_4.0.0_universal-macos.zip`,
+  `MuseCodeIcon_universal.app.tar.gz` (+`.sig`), `MuseCodeIcon_4.0.0_x64-setup.exe` (+`.sig`) and its
+  portable zip, AppImage/deb/rpm (+`.sig`s) with the Linux portable zip, plus `latest.json` and `SHA256SUMS`.
+- **Checked after publishing:** `latest.json` reports `version: 4.0.0` with all ten platform keys;
+  the downloaded `MuseCodeIcon_4.0.0_x64-setup.exe` hashes to `2b9d93e7…564179`,
+  exactly what `SHA256SUMS` carries; the signature is the author's cert (self-signed root,
+  as documented); the release body opens with "What's new in 4.0.0" and the notes above;
+  `/releases/latest` points at `v4.0.0`.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or
