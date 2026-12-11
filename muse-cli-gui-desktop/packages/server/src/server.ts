@@ -221,6 +221,12 @@ export function frameAncestorsPolicy(extra: string[] = []): string {
   return `frame-ancestors ${[...FRAME_ANCESTORS, ...safe].join(" ")}`;
 }
 
+/** Loopback names a local client may legitimately address this daemon by. */
+function isLoopbackHostname(name: string): boolean {
+  const host = name.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return host === "localhost" || host === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host);
+}
+
 export interface ServerOptions {
   port?: number;
   host?: string;
@@ -1143,6 +1149,14 @@ export class MuseCodeIconServer {
   }
 
   async listen(): Promise<{ port: number; host: string }> {
+    // Fail closed: a non-loopback bind is reachable from the network, so it must never start
+    // unauthenticated. The desktop shell and the tests bind loopback and need no token.
+    if (!isLoopbackHostname(this.options.host) && !this.options.token) {
+      throw new Error(
+        `Refusing to bind ${this.options.host} without a token. A non-loopback bind is reachable from the network; ` +
+          `pass --token <value> (or bind 127.0.0.1).`,
+      );
+    }
     await new Promise<void>((resolve, reject) => {
       // A port already in use emits `error` instead of the callback; without this the process dies
       // on an unhandled 'error' event rather than saying which port to change.
@@ -1219,9 +1233,11 @@ export class MuseCodeIconServer {
     }
     this.hosts.clear();
     this.server.closeAllConnections?.();
-    await new Promise<void>((resolve, reject) =>
-      this.server.close((error) => (error ? reject(error) : resolve())),
-    );
+    // Best effort: a server whose listen() refused (or never ran) has nothing to close, and
+    // shutdown must still reach the store instead of failing on ERR_SERVER_NOT_RUNNING.
+    await new Promise<void>((resolve) => {
+      this.server.close(() => resolve());
+    });
     await this.titleWorker?.catch(() => undefined);
     this.store.close();
   }
@@ -1266,6 +1282,44 @@ export class MuseCodeIconServer {
       return null;
     }
     return origin;
+  }
+
+  /**
+   * Whether this request may be answered for the host it names. A browser doing DNS rebinding
+   * reaches a loopback-bound daemon through an attacker domain, so the `Host` it sends is the
+   * tell: only loopback names, the configured bind host, and allow-listed origins' hosts pass.
+   * A wildcard bind behind a token is the remote-daemon mode — every request already needs the
+   * token there, and the LAN name a phone uses cannot be listed ahead of time. No `Host` header
+   * at all (HTTP/1.0 local tools) is let through: a browser rebinding attack always sends one.
+   */
+  private hostAllowed(req: IncomingMessage): boolean {
+    const raw = req.headers["host"];
+    if (typeof raw !== "string" || !raw.trim()) {
+      return true;
+    }
+    let name: string;
+    try {
+      name = new URL(`http://${raw.trim()}`).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    if (isLoopbackHostname(name)) {
+      return true;
+    }
+    const bind = this.options.host.toLowerCase();
+    if (name === bind) {
+      return true;
+    }
+    if ((bind === "0.0.0.0" || bind === "::") && this.options.token) {
+      return true;
+    }
+    return this.options.allowOrigins.some((origin) => {
+      try {
+        return new URL(origin).hostname.toLowerCase() === name;
+      } catch {
+        return false;
+      }
+    });
   }
 
   private cookie(req: IncomingMessage, name: string): string | null {
@@ -1380,6 +1434,10 @@ export class MuseCodeIconServer {
     }
     const path = url.pathname;
     const method = (req.method ?? "GET").toUpperCase();
+    if (!this.hostAllowed(req)) {
+      this.fail(res, 403, "This daemon does not answer that host.");
+      return;
+    }
     if (!this.cors(req, res)) {
       this.fail(res, 403, "This daemon does not answer that origin.");
       return;

@@ -375,6 +375,43 @@ describe("MuseCodeIconServer", () => {
     assert.equal(allowed.headers.get("access-control-allow-credentials"), "true");
   });
 
+  it("refuses a request that names a foreign host (DNS-rebinding shape)", async () => {
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { token: "secret" });
+    const { request } = await import("node:http");
+    const port = Number(new URL(base).port);
+    const raw = async (host: string, path: string): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const req = request({ host: "127.0.0.1", port, path, headers: { host } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on("error", reject);
+        req.end();
+      });
+    // A rebinding page reaches loopback but names its own domain: refused before auth even runs.
+    assert.equal(await raw("evil.example", "/api/health?token=secret"), 403);
+    assert.equal(await raw(`127.0.0.1:${port}`, "/api/health?token=secret"), 200);
+    assert.equal(await raw("localhost", "/api/health?token=secret"), 200);
+  });
+
+  it("refuses a non-loopback bind without a token, and allows it with one", async () => {
+    const refused = new MuseCodeIconServer({ host: "0.0.0.0", port: 0, dataDir: ":memory:" });
+    try {
+      await assert.rejects(refused.listen(), /Refusing to bind 0\.0\.0\.0 without a token/);
+    } finally {
+      await refused.close();
+    }
+    const allowed = new MuseCodeIconServer({ host: "0.0.0.0", port: 0, dataDir: ":memory:", token: "secret" });
+    try {
+      const bound = await allowed.listen();
+      assert.equal(bound.host, "0.0.0.0");
+      assert.ok(bound.port > 0);
+    } finally {
+      await allowed.close();
+    }
+  });
+
   it("limits who may frame the UI with a frame-ancestors policy", async () => {
     const dir = await mkdtemp(join(tmpdir(), "musecodeicon-static-"));
     await writeFile(join(dir, "index.html"), "<!doctype html><title>h</title>");

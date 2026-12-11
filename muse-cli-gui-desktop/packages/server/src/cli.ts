@@ -12,7 +12,7 @@ function usage(): string {
     "  --host <addr>     bind address (default 127.0.0.1)",
     "  --data-dir <dir>  sqlite directory, or :memory: (default ~/.musecodeicon)",
     "  --static <dir>    serve a built frontend from this directory",
-    "  --token <value>   require a token for non-loopback access",
+    "  --token <value>   required for any non-loopback --host bind (the server refuses to start without one)",
     "  --allow-origin <o>  browser origin allowed to connect from another site (repeatable)",
     "  --frame-ancestor <o>  extra page origin allowed to frame the UI, beyond the editor extension (repeatable)",
     "  --distro <name>   WSL distro for muse on Windows (default: MUSECODEICON_WSL_DISTRO, else WSL's default)",
