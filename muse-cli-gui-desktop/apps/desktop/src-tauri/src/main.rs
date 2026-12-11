@@ -614,6 +614,7 @@ fn main() {
             browser::browser_state,
             browser::browser_snapshot,
             browser::browser_console,
+            browser::browser_console_clear,
             browser::browser_screenshot,
         ])
         .setup(|app| {

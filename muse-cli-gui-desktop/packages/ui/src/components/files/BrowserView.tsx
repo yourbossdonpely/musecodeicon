@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { getBrowserPane } from "../../app/browserPane.js";
-import { EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot } from "../../model/browser.js";
+import { EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries, type BrowserConsoleEntry } from "../../model/browser.js";
 import type { BrowserPaneRect, ResearchResult } from "../../types.js";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, GlobeIcon, RobotIcon } from "../ui/icons.js";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, GlobeIcon, RobotIcon, TerminalWindowIcon, XIcon } from "../ui/icons.js";
 import { Tip } from "../ui/overlays.js";
 import { IconButton, Spinner } from "../ui/primitives.js";
 
@@ -30,6 +30,9 @@ export function BrowserView(props: { sessionId: string }) {
   const [mcpChecked, setMcpChecked] = useState(false);
   const [nativeFailed, setNativeFailed] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
+  const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[] | null>(null);
+  const [consoleBusy, setConsoleBusy] = useState(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const shownRef = useRef(false);
   const currentRef = useRef(tab.current);
@@ -187,6 +190,40 @@ export function BrowserView(props: { sessionId: string }) {
       setAsking(false);
     }
   };
+  const refreshConsole = async () => {
+    if (!native || !pane) {
+      setConsoleEntries(null);
+      return;
+    }
+    setConsoleBusy(true);
+    try {
+      setConsoleEntries(parseConsoleEntries(await pane.console()));
+    } catch {
+      setConsoleEntries([]);
+    } finally {
+      setConsoleBusy(false);
+    }
+  };
+  const clearConsole = async () => {
+    if (!native || !pane) {
+      return;
+    }
+    try {
+      await pane.consoleClear();
+      setConsoleEntries([]);
+    } catch {
+      void refreshConsole();
+    }
+  };
+  // Opening the drawer (or changing page under it) reads the ring fresh.
+  useEffect(() => {
+    if (consoleOpen) {
+      void refreshConsole();
+    }
+    // refreshConsole reads pane/native/tab.current through refs of this render; the drawer
+    // re-reads on its own open/page changes, which are the deps that matter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [consoleOpen, tab.current]);
 
   return (
     <div className="flex h-full flex-col bg-bg">
@@ -242,6 +279,11 @@ export function BrowserView(props: { sessionId: string }) {
                 <RobotIcon size={15} />
               </IconButton>
             </Tip>
+            <Tip label={native ? "Page console" : "Page console (desktop pane only)"}>
+              <IconButton label="Page console" disabled={asking} onClick={() => setConsoleOpen((open) => !open)}>
+                <TerminalWindowIcon size={15} />
+              </IconButton>
+            </Tip>
           </>
         ) : null}
       </div>
@@ -255,7 +297,8 @@ export function BrowserView(props: { sessionId: string }) {
               ? "The agent can browse via the browse MCP server."
               : "The agent cannot browse: the browse MCP server is off or missing."}
       </div>
-      <div className="min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1">
         {searching ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted">
             <Spinner size={16} />
@@ -275,6 +318,68 @@ export function BrowserView(props: { sessionId: string }) {
             <p className="text-xs text-muted">Type an address above to browse it here, or type a question to search the web.</p>
             <p className="text-[11px] text-subtle">Some sites refuse to load inside apps; the external button always opens them in your browser.</p>
           </div>
+        )}
+        </div>
+        {consoleOpen && tab.current && !results && !searching ? (
+          <ConsoleDrawer
+            native={native}
+            entries={consoleEntries}
+            busy={consoleBusy}
+            onRefresh={() => void refreshConsole()}
+            onClear={() => void clearConsole()}
+            onClose={() => setConsoleOpen(false)}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** The page's own console and uncaught errors, recorded by the pane hook since it opened. */
+function ConsoleDrawer(props: {
+  native: boolean;
+  entries: BrowserConsoleEntry[] | null;
+  busy: boolean;
+  onRefresh: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}) {
+  const levelClass = (level: BrowserConsoleEntry["level"]): string =>
+    level === "error" ? "text-danger-text" : level === "warn" ? "text-warn" : "text-subtle";
+  return (
+    <div className="flex h-44 shrink-0 flex-col border-t border-line bg-bg">
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-1 text-[11px] text-muted">
+        <TerminalWindowIcon size={13} />
+        <span className="font-medium text-fg">Page console</span>
+        <span className="flex-1" />
+        <button type="button" className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-50" disabled={!props.native || props.busy} onClick={props.onRefresh}>
+          Refresh
+        </button>
+        <button type="button" className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-fg disabled:opacity-50" disabled={!props.native || props.entries === null} onClick={props.onClear}>
+          Clear
+        </button>
+        <IconButton label="Close console drawer" onClick={props.onClose}>
+          <XIcon size={13} />
+        </IconButton>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-1.5">
+        {!props.native ? (
+          <p className="text-[11px] text-subtle">
+            The console drawer needs the desktop native pane. This embedded frame cannot be read from outside.
+          </p>
+        ) : props.entries === null ? (
+          <p className="text-[11px] text-subtle">{props.busy ? "Reading the page console…" : "Nothing read yet — Refresh."}</p>
+        ) : props.entries.length === 0 ? (
+          <p className="text-[11px] text-subtle">Nothing recorded yet. Console calls and errors after the pane opened appear here.</p>
+        ) : (
+          <ul>
+            {props.entries.map((entry, index) => (
+              <li key={index} className="flex items-start gap-2 py-0.5 text-[11px]">
+                <span className={`w-10 shrink-0 font-medium uppercase ${levelClass(entry.level)}`}>{entry.level}</span>
+                <span className="min-w-0 whitespace-pre-wrap break-words text-fg">{entry.text}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </div>

@@ -16,6 +16,8 @@ export interface EnvironmentStatus {
   museSignedIn?: boolean | null;
   /** Whether an `ssh` client runs where the server does, which SSH projects need. Older servers leave it out. */
   sshFound?: boolean;
+  /** Whether TINYFISH_API_KEY is set in the server's environment (keyed vs keyless research). Older servers leave it out. */
+  tinyfishKeyed?: boolean;
   version: string;
   persistent: boolean;
 }
@@ -503,6 +505,8 @@ export interface NativeBrowserPane {
   snapshot(): Promise<string>;
   /** The console and error ring as JSON. */
   console(): Promise<string>;
+  /** Empties the console ring in the page. */
+  consoleClear(): Promise<unknown>;
   /** A PNG data URL of the pane; Windows only. */
   screenshot(): Promise<string>;
   onNavigated(callback: (url: string) => void): () => void;
@@ -849,7 +853,7 @@ export interface RouterStatus {
 export interface DiagnosticsBundle {
   generatedAt: number;
   app: { version: string; platform: string; arch: string; node: string; persistent: boolean };
-  env: { runtime: string; museFound: boolean; museSignedIn: boolean | null; wslAvailable: boolean; sshFound: boolean };
+  env: { runtime: string; museFound: boolean; museSignedIn: boolean | null; wslAvailable: boolean; sshFound: boolean; tinyfishKeyed: boolean };
   hosts: {
     managed: number;
     starting: number;

@@ -6,6 +6,41 @@ export interface BrowserTabState {
   fwd: string[];
 }
 
+/** One recorded console call from the page hook: its level and joined text. */
+export interface BrowserConsoleEntry {
+  level: "log" | "warn" | "error";
+  text: string;
+}
+
+/** Parses the pane's console ring JSON; anything unparseable reads as no entries. */
+export function parseConsoleEntries(raw: string): BrowserConsoleEntry[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+  const entries: BrowserConsoleEntry[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") {
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    if (typeof record["text"] !== "string") {
+      continue;
+    }
+    const level = record["level"];
+    entries.push({
+      level: level === "warn" || level === "error" ? level : "log",
+      text: record["text"],
+    });
+  }
+  return entries;
+}
+
 export const EMPTY_BROWSER_TAB: BrowserTabState = { current: null, back: [], fwd: [] };
 
 const MAX_HISTORY = 50;

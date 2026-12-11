@@ -1077,6 +1077,7 @@ export function SettingsPage() {
           ) : null}
           <Fact label="Muse" value={env?.musePath ?? (env?.museFound ? "Found" : "Not found")} />
           <Fact label="Sessions" value={env?.persistent ? "Kept on disk" : "In memory only"} />
+          <Fact label="Web research" value={env?.tinyfishKeyed ? "TinyFish keyed (API key in environment)" : "TinyFish keyless"} />
           <DiagnosticsBundleRow controller={controller} />
         </Section>
       </div>

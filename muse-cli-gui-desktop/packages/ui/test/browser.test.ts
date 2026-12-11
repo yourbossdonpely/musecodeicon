@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { browserBack, browserForward, browserGo, EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot } from "../src/model/browser.js";
+import { browserBack, browserForward, browserGo, EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries } from "../src/model/browser.js";
 
 describe("normalizeUrl", () => {
   it("adds https and trims", () => {
@@ -74,5 +74,33 @@ describe("pageContextFromSnapshot", () => {
     assert.equal(pageContextFromSnapshot("not json"), null);
     assert.equal(pageContextFromSnapshot("[]"), null);
     assert.equal(pageContextFromSnapshot(JSON.stringify({ title: "", text: "  " })), null);
+  });
+});
+
+describe("parseConsoleEntries", () => {
+  it("keeps level and text, coercing unknown levels to log", () => {
+    assert.deepEqual(
+      parseConsoleEntries(JSON.stringify([
+        { level: "log", text: "hello" },
+        { level: "warn", text: "careful" },
+        { level: "error", text: "boom" },
+        { level: "debug", text: "other" },
+        { level: "error" },
+        "junk",
+        { text: 42 },
+      ])),
+      [
+        { level: "log", text: "hello" },
+        { level: "warn", text: "careful" },
+        { level: "error", text: "boom" },
+        { level: "log", text: "other" },
+      ],
+    );
+  });
+
+  it("reads anything unparseable or non-array as no entries", () => {
+    assert.deepEqual(parseConsoleEntries("not json"), []);
+    assert.deepEqual(parseConsoleEntries("{}"), []);
+    assert.deepEqual(parseConsoleEntries("[]"), []);
   });
 });

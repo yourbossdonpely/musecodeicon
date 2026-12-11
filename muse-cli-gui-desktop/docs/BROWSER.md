@@ -52,7 +52,13 @@ Tauri commands, granted by `src-tauri/permissions/browser.toml` and
 | `browser_state` | `{ url, visible }` for syncing |
 | `browser_snapshot` | The page as JSON: address, title, headings, links, buttons, text |
 | `browser_console` | The console/error ring a hook script records, as JSON |
+| `browser_console_clear` | Empties that ring; the console drawer's Clear button calls it |
 | `browser_screenshot` | A PNG data URL of the pane (Windows only; the window must be on top) |
+
+The tab's console drawer reads the ring (refresh/clear), starting from calls made after the
+pane opened. In the iframe fallback it says so instead of pretending to read a frame it
+cannot reach. Settings → Environment shows whether TinyFish research runs keyed
+(`TINYFISH_API_KEY` in the server's environment) or keyless; only the boolean travels.
 
 The pane reports `browser://navigated`, `browser://loaded` and `browser://title`
 events, which the tab uses to sync its address bar. Links that would open a

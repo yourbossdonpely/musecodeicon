@@ -147,6 +147,9 @@ const SNAPSHOT_SCRIPT: &str = r#"(() => {
 
 const CONSOLE_SCRIPT: &str = "JSON.stringify(window.__mci_console || [])";
 
+/// Empties the ring in place: the hook keeps the same array, so recording continues after a clear.
+const CONSOLE_CLEAR_SCRIPT: &str = "JSON.stringify(window.__mci_console ? (window.__mci_console.length = 0, 'cleared') : 'unavailable')";
+
 /// Runs `script` in the pane and answers with its value, parsed past the engine's own quoting.
 async fn eval_text(pane: Webview, script: &'static str) -> Result<String, String> {
     let (tx, rx) = mpsc::channel();
@@ -330,6 +333,13 @@ pub async fn browser_snapshot(app: AppHandle) -> Result<String, String> {
 pub async fn browser_console(app: AppHandle) -> Result<String, String> {
     let pane = pane_of(&app)?;
     eval_text(pane, CONSOLE_SCRIPT).await
+}
+
+/// Empties the console ring; the drawer calls this for its Clear button.
+#[tauri::command]
+pub async fn browser_console_clear(app: AppHandle) -> Result<String, String> {
+    let pane = pane_of(&app)?;
+    eval_text(pane, CONSOLE_CLEAR_SCRIPT).await
 }
 
 /// Captures the pane as a PNG data URL. Windows only: elsewhere the engines offer no shot API.

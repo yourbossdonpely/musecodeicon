@@ -716,7 +716,7 @@ export class DemoClient implements MuseCodeIconClient {
     return {
       generatedAt: Date.now(),
       app: { version: "demo", platform: "web", arch: "web", node: "", persistent: false },
-      env: { runtime: "native", museFound: false, museSignedIn: null, wslAvailable: false, sshFound: false },
+      env: { runtime: "native", museFound: false, museSignedIn: null, wslAvailable: false, sshFound: false, tinyfishKeyed: false },
       hosts: { managed: 0, starting: 0, lastErrorPresent: false, lastErrorLength: 0, protocolErrors: 0, forwardFailures: 0 },
       store: { projects: 0, sessions: 0, transcriptCacheEntries: 0, transcriptCacheBytes: 0 },
       data: { databaseBytes: 0, skillIndexBytes: 0 },

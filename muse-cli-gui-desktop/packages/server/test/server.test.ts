@@ -423,6 +423,7 @@ describe("MuseCodeIconServer", () => {
     assert.equal(typeof bundle.store.sessions, "number");
     assert.equal(typeof bundle.skills.complete, "boolean");
     assert.equal(bundle.routers.active, false);
+    assert.equal(typeof bundle.env.tinyfishKeyed, "boolean");
     const serialized = JSON.stringify(bundle);
     assert.ok(!serialized.includes("secret"), "the configured token never reaches the bundle");
     assert.ok(!("musePath" in bundle.env), "the Muse path stays out");

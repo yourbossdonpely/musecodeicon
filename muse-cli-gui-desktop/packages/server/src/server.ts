@@ -809,6 +809,8 @@ interface EnvView {
   museSignedIn: boolean | null;
   /** Whether an `ssh` client runs here, which SSH projects need. */
   sshFound: boolean;
+  /** Whether TINYFISH_API_KEY is set where the server runs; the key itself never leaves it. */
+  tinyfishKeyed: boolean;
   version: string;
   persistent: boolean;
 }
@@ -827,6 +829,7 @@ export interface DiagnosticsBundle {
     museSignedIn: boolean | null;
     wslAvailable: boolean;
     sshFound: boolean;
+    tinyfishKeyed: boolean;
   };
   hosts: {
     managed: number;
@@ -2919,6 +2922,7 @@ export class MuseCodeIconServer {
       musePath: probe.musePath,
       museSignedIn: probe.runtime !== "wsl" && probe.musePath !== null ? museSignedIn(this.options.home) : null,
       sshFound: !(await this.options.sshRun(["-V"])).missing,
+      tinyfishKeyed: Boolean(process.env["TINYFISH_API_KEY"]?.trim()),
       version: MUSECODEICON_VERSION,
       persistent: this.options.dataDir !== ":memory:",
     };
@@ -2950,6 +2954,7 @@ export class MuseCodeIconServer {
         museSignedIn: env.museSignedIn,
         wslAvailable: env.wslAvailable,
         sshFound: env.sshFound,
+        tinyfishKeyed: env.tinyfishKeyed,
       },
       hosts: {
         managed: this.hosts.size,

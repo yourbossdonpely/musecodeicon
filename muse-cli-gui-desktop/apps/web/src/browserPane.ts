@@ -27,6 +27,7 @@ export function bindBrowserPane(): void {
     setRect: (rect: BrowserPaneRect) => invoke("browser_rect", { rect }),
     snapshot: () => invoke<string>("browser_snapshot"),
     console: () => invoke<string>("browser_console"),
+    consoleClear: () => invoke("browser_console_clear"),
     screenshot: () => invoke<string>("browser_screenshot"),
     onNavigated: (callback) => onEvent<{ url: string }>("browser://navigated", (payload) => callback(payload.url)),
     onLoaded: (callback) => onEvent<{ url: string }>("browser://loaded", (payload) => callback(payload.url)),

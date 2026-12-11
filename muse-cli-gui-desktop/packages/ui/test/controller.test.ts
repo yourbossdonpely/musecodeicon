@@ -229,7 +229,7 @@ class FakeClient implements MuseCodeIconClient {
     return {
       generatedAt: 0,
       app: { version: "test", platform: "test", arch: "test", node: "", persistent: false },
-      env: { runtime: "native", museFound: true, museSignedIn: true, wslAvailable: false, sshFound: false },
+      env: { runtime: "native", museFound: true, museSignedIn: true, wslAvailable: false, sshFound: false, tinyfishKeyed: false },
       hosts: { managed: 0, starting: 0, lastErrorPresent: false, lastErrorLength: 0, protocolErrors: 0, forwardFailures: 0 },
       store: { projects: 0, sessions: 0, transcriptCacheEntries: 0, transcriptCacheBytes: 0 },
       data: { databaseBytes: 0, skillIndexBytes: 0 },
