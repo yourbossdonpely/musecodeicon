@@ -4374,6 +4374,118 @@ export class MuseCodeIconServer {
     return withoutProvisionalEnding(events, [fresh?.activeTurnId], null);
   }
 
+  private parseStoredPending(json: string | null): {
+    approvals: Record<string, unknown>[];
+    userInputs: Record<string, unknown>[];
+    activeTurnId: string | null;
+  } | null {
+    if (!json) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(json) as Record<string, unknown>;
+      const list = (value: unknown): Record<string, unknown>[] =>
+        Array.isArray(value) ? value.filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object") : [];
+      return {
+        approvals: list(parsed["approvals"]),
+        userInputs: list(parsed["userInputs"]),
+        activeTurnId: typeof parsed["activeTurnId"] === "string" ? parsed["activeTurnId"] : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Whether Muse's own session log has not moved since a snapshot was saved. The log is
+   * append-only, so an unchanged mtime means no events, approvals or answers landed since —
+   * the snapshot's stored pending state is still exact and no host needs spawning to prove it.
+   */
+  private async sessionLogQuiet(sessionId: string, savedAtIso: string): Promise<boolean> {
+    if (this.options.runtime === "wsl") {
+      return false;
+    }
+    const savedMs = Date.parse(savedAtIso);
+    if (!Number.isFinite(savedMs)) {
+      return false;
+    }
+    const root = join(this.options.home, ".local", "share", "muse", "sessions");
+    // The layout is <year>/<month>/<day>/<sessionId>/session.jsonl; walk the date tree
+    // (shallow) for the session's folder instead of assuming a depth. Hidden trees (the
+    // .msp-view-* internal stores also hold a <sessionId> folder) are skipped, and every
+    // candidate is tried: the first folder with a readable log decides, in date order.
+    const candidates: string[] = [];
+    const collect = async (dir: string, depth: number): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".")) {
+          continue;
+        }
+        if (entry.name === sessionId) {
+          candidates.push(join(dir, entry.name, "session.jsonl"));
+        } else if (depth < 3) {
+          await collect(join(dir, entry.name), depth + 1);
+        }
+      }
+    };
+    await collect(root, 0);
+    for (const logPath of candidates) {
+      try {
+        const info = await stat(logPath);
+        return info.mtimeMs <= savedMs + 2000;
+      } catch {
+        /* not a readable log here; try the next candidate */
+      }
+    }
+    return false;
+  }
+
+  /** Whether a project's snapshot warming pass is already queued or running. */
+  private cacheWarming = new Set<number>();
+
+  /**
+   * After a fresh load, quietly snapshot this project's other recent threads while its host is
+   * already warm — paging through a running host is cheap, and the next open of each is then a
+   * cache paint instead of a cold spawn. Bounded, one project at a time, never blocks a load.
+   */
+  private scheduleCacheWarmup(projectId: number | undefined, exceptId: string): void {
+    if (projectId === undefined || this.cacheWarming.has(projectId)) {
+      return;
+    }
+    this.cacheWarming.add(projectId);
+    const run = async (): Promise<void> => {
+      try {
+        if (this.closed) {
+          return;
+        }
+        let warmed = 0;
+        for (const record of this.store.listSessionsByProject(projectId)) {
+          if (this.closed || warmed >= 6) {
+            return;
+          }
+          if (record.id === exceptId || this.store.readTranscriptCache(record.id)) {
+            continue;
+          }
+          warmed += 1;
+          await this.loadTranscript(record.id).catch(() => undefined);
+        }
+      } catch {
+        /* warming is best-effort: a store closing mid-pass simply ends it */
+      } finally {
+        this.cacheWarming.delete(projectId);
+      }
+    };
+    const timer = setTimeout(() => {
+      void run();
+    }, 250);
+    timer.unref?.();
+  }
+
   /**
    * A thread's snapshot from disk, if one was saved: the whole response shape without touching
    * a host, so an open paints instantly. Freshness, pending requests and live state arrive via
@@ -4397,6 +4509,7 @@ export class MuseCodeIconServer {
     // The full path anchors on every load; a snapshot must too, or a tail switched on since
     // the snapshot was saved has nowhere to page from.
     this.tail.anchor(sessionId, row.headCursor);
+    const storedPending = this.parseStoredPending(row.pendingJson);
     return {
       session: this.summary(found.session, found.cwd),
       msp: null,
@@ -4404,7 +4517,10 @@ export class MuseCodeIconServer {
       truncated: row.truncated,
       attachments: this.store.listAttachments(sessionId).map((record) => this.attachmentView(record)),
       shellRuns: this.store.listShellRuns(sessionId),
-      pending: { approvals: [], userInputs: [] },
+      pending: {
+        approvals: storedPending?.approvals ?? [],
+        userInputs: storedPending?.userInputs ?? [],
+      },
       readOnly: false,
       readOnlyReason: null,
       cached: true,
@@ -4422,6 +4538,22 @@ export class MuseCodeIconServer {
     const row = this.store.readTranscriptCache(sessionId);
     if (!row || row.headCursor !== cursor) {
       return { status: "reset", load: await this.loadTranscript(sessionId, { force: true }) };
+    }
+    // Quiet shortcut: no host holds this session in this server run, the snapshot carries its
+    // pending state, and Muse's log has not moved since — spawning a host to learn "unchanged"
+    // (which cold projects pay in tens of seconds) proves nothing the log hasn't already said.
+    if (!this.sessionHosts.has(sessionId) && row.pendingJson) {
+      const stored = this.parseStoredPending(row.pendingJson);
+      if (stored && (await this.sessionLogQuiet(sessionId, row.savedAt))) {
+        const live = this.liveFor(sessionId);
+        live.activeTurnId = stored.activeTurnId;
+        live.turnStartedAt = stored.activeTurnId ? (live.turnStartedAt ?? nowIso()) : null;
+        live.pendingApprovals = new Set(stored.approvals.map((a) => str(a["approvalId"])).filter((id): id is string => id !== null));
+        live.pendingInputs = new Set(stored.userInputs.map((u) => str(u["userInputId"])).filter((id): id is string => id !== null));
+        this.tail.anchor(sessionId, cursor);
+        this.emitStatus(sessionId);
+        return { status: "upToDate", activeTurnId: stored.activeTurnId, pending: { approvals: stored.approvals, userInputs: stored.userInputs } };
+      }
     }
     const manager = await this.managerForSession(sessionId);
     const [record, pending] = await Promise.all([
@@ -4446,6 +4578,7 @@ export class MuseCodeIconServer {
   }
 
   private async loadTranscript(sessionId: string, opts: { force?: boolean } = {}): Promise<Record<string, unknown>> {
+    const startedAtLoad = Date.now();
     const found = this.store.findSession(sessionId);
     if (!opts.force) {
       const cached = this.cachedTranscript(sessionId, found);
@@ -4456,6 +4589,7 @@ export class MuseCodeIconServer {
     // A goal change can land while this load is in flight; history must not then write the older goal back.
     const goalSeqAtStart = this.liveFor(sessionId).goalSeq;
     const host = await this.hostFor(found?.cwd ?? "", found?.session.accountId ?? null);
+    const hostMs = Date.now() - startedAtLoad;
     const manager = host.manager;
     let readOnly = false;
     let readOnlyReason: string | null = null;
@@ -4541,10 +4675,17 @@ export class MuseCodeIconServer {
       // Snapshot for instant opens. Read-only threads stay uncached: another host holds the
       // lease, so a snapshot would serve stale writes as current until a sync says otherwise.
       try {
-        this.store.writeTranscriptCache(sessionId, JSON.stringify(events), newestCursor(events), truncated);
+        this.store.writeTranscriptCache(
+          sessionId,
+          JSON.stringify(events),
+          newestCursor(events),
+          truncated,
+          JSON.stringify({ approvals, userInputs, activeTurnId: live.activeTurnId }),
+        );
       } catch {
         // A cache write never fails a load.
       }
+      this.scheduleCacheWarmup(found?.session.projectId, sessionId);
     }
     if (found) {
       this.store.recordSession({
@@ -4564,6 +4705,10 @@ export class MuseCodeIconServer {
           this.sessionsChanged();
         }
       }
+    }
+    const loadMs = Date.now() - startedAtLoad;
+    if (loadMs > 1000) {
+      this.log(`thread load ${sessionId.slice(0, 8)} took ${loadMs}ms (host ${hostMs}ms, ${events.length} events)`);
     }
     const record = this.store.getSession(sessionId);
     return {

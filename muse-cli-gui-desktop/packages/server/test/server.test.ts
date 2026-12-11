@@ -3981,6 +3981,37 @@ describe("transcript cache", () => {
     assert.equal(t.spawned.length, spawnsBefore, "no respawn for a snapshot");
   });
 
+  it("restores pending approvals from the snapshot, and syncs quiet without a host", async () => {
+    const t = await loaded();
+    t.connection.replies.set("approval/listPending", { approvals: [{ approvalId: "a1", source: { kind: "x" } }], userInputs: [] });
+    const full = await send(t.base, "/api/sessions/s1/resume", {});
+    assert.equal(full.json.pending.approvals.length, 1);
+
+    const inner = t.server as unknown as { hosts: Map<string, unknown>; sessionHosts: Map<string, string>; options: { home: string } };
+    inner.hosts.clear();
+    inner.sessionHosts.clear();
+    const { mkdir, utimes, writeFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const logDir = join(inner.options.home, ".local", "share", "muse", "sessions", "2026", "12", "11", "s1");
+    await mkdir(logDir, { recursive: true });
+    const logPath = join(logDir, "session.jsonl");
+    await writeFile(logPath, "{}\n");
+    // A decoy internal-view folder for the same session must not shadow the real log.
+    await mkdir(join(inner.options.home, ".local", "share", "muse", "sessions", ".msp-view-g12", "s1"), { recursive: true });
+    const past = new Date(Date.now() - 60_000);
+    await utimes(logPath, past, past);
+
+    const snap = await send(t.base, "/api/sessions/s1/resume", {});
+    assert.equal(snap.json.cached, true);
+    assert.equal(snap.json.pending.approvals.length, 1, "pending restored from the snapshot, not dropped");
+
+    const callsBefore = t.connection.calls.length;
+    const sync = await send(t.base, "/api/sessions/s1/sync", { cursor: snap.json.headCursor });
+    assert.equal(sync.json.status, "upToDate");
+    assert.equal(sync.json.pending.approvals.length, 1);
+    assert.equal(t.connection.calls.length, callsBefore, "quiet sync touched no host");
+  });
+
   it("syncs cheap when nothing moved, and resets with a full load when it did", async () => {
     const t = await loaded();
     await send(t.base, "/api/sessions/s1/resume", {});

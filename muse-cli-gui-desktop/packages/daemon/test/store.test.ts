@@ -1,6 +1,6 @@
 import { describe, it, after } from "node:test";
 import assert from "node:assert/strict";
-import { MuseCodeIconStore } from "../src/store.js";
+import { MuseCodeIconStore, TRANSCRIPT_CACHE_LIMIT } from "../src/store.js";
 
 describe("MuseCodeIconStore", () => {
   it("groups sessions under projects by directory", () => {
@@ -42,15 +42,20 @@ describe("MuseCodeIconStore", () => {
     const store = new MuseCodeIconStore();
     after(() => store.close());
     const project = store.upsertProject("/work/p");
-    for (let i = 0; i < 22; i += 1) {
+    const count = TRANSCRIPT_CACHE_LIMIT + 2;
+    for (let i = 0; i < count; i += 1) {
       store.recordSession({ id: `s${i}`, projectId: project.id });
       store.writeTranscriptCache(`s${i}`, `["${"x".repeat(100)}"]`, null, false);
     }
-    assert.equal(store.transcriptCacheStats().entries, 20, "the count cap trims the stalest snapshots");
+    assert.equal(store.transcriptCacheStats().entries, TRANSCRIPT_CACHE_LIMIT, "the count cap trims the stalest snapshots");
     assert.ok(store.transcriptCacheStats().bytes > 0);
-    assert.equal(store.clearTranscriptCaches(), 20);
+    const newest = `s${count - 1}`;
+    store.writeTranscriptCache(newest, "[]", "cur1", false, JSON.stringify({ approvals: [{ approvalId: "a1" }], userInputs: [], activeTurnId: null }));
+    assert.match(store.readTranscriptCache(newest)?.pendingJson ?? "", /a1/, "pending state round-trips with the snapshot");
+    assert.equal(store.readTranscriptCache(newest)?.headCursor, "cur1");
+    assert.equal(store.clearTranscriptCaches(), TRANSCRIPT_CACHE_LIMIT);
     assert.deepEqual(store.transcriptCacheStats(), { entries: 0, bytes: 0 });
-    assert.equal(store.readTranscriptCache("s21"), null, "cleared snapshots stay cleared");
+    assert.equal(store.readTranscriptCache(newest), null, "cleared snapshots stay cleared");
   });
 
   it("keeps the commands MuseCodeIcon ran for a thread", () => {
@@ -314,6 +319,7 @@ describe("MuseCodeIconStore", () => {
       headCursor: "cur-9",
       truncated: true,
       savedAt: store.readTranscriptCache("s1")!.savedAt,
+      pendingJson: null,
     });
     store.writeTranscriptCache("s1", "[]", null, false);
     assert.equal(store.readTranscriptCache("s1")?.headCursor, null);
@@ -321,15 +327,16 @@ describe("MuseCodeIconStore", () => {
     assert.equal(store.readTranscriptCache("s1"), null);
   });
 
-  it("trims snapshots past twenty threads and clears them with the session", () => {
+  it("trims snapshots past the thread cap and clears them with the session", () => {
     const store = new MuseCodeIconStore();
     after(() => store.close());
-    for (let i = 0; i < 22; i += 1) {
+    const count = TRANSCRIPT_CACHE_LIMIT + 2;
+    for (let i = 0; i < count; i += 1) {
       store.writeTranscriptCache(`s${i}`, "[]", null, false);
     }
     assert.equal(store.readTranscriptCache("s0"), null);
     assert.equal(store.readTranscriptCache("s1"), null);
-    assert.ok(store.readTranscriptCache("s21"));
+    assert.ok(store.readTranscriptCache(`s${count - 1}`));
     const project = store.upsertProject("D:\\work\\p");
     store.recordSession({ id: "gone", projectId: project.id });
     store.writeTranscriptCache("gone", "[]", null, false);

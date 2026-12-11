@@ -262,7 +262,8 @@ CREATE TABLE IF NOT EXISTS transcript_cache (
   events TEXT NOT NULL,
   head_cursor TEXT,
   truncated INTEGER NOT NULL DEFAULT 0,
-  saved_at TEXT NOT NULL
+  saved_at TEXT NOT NULL,
+  pending_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id);
 CREATE INDEX IF NOT EXISTS idx_shell_runs_session ON shell_runs(session_id, at);
@@ -295,14 +296,21 @@ const MIGRATIONS: { table: string; column: string; ddl: string }[] = [
   { table: "sessions", column: "side_of", ddl: "ALTER TABLE sessions ADD COLUMN side_of TEXT" },
   // JSON array of skill ids allowed in this session; NULL = unrestricted (every skill), the default.
   { table: "sessions", column: "skill_selection", ddl: "ALTER TABLE sessions ADD COLUMN skill_selection TEXT" },
+  // The pending approvals/inputs and active turn at snapshot time, so a cached paint (and a
+  // host-free quiet sync) can restore them exactly as the fresh load left them.
+  { table: "transcript_cache", column: "pending_json", ddl: "ALTER TABLE transcript_cache ADD COLUMN pending_json TEXT" },
 ];
 
 type Row = Record<string, string | number | null>;
 
-/** Snapshots kept per thread; the trim in writeTranscriptCache enforces both caps. */
-export const TRANSCRIPT_CACHE_LIMIT = 20;
+/**
+ * Snapshots kept per thread; the trim in writeTranscriptCache enforces both caps. Sized for
+ * real threads: snapshots here run 3–4 MB of events, so the old 20-entry cap churned the working
+ * set of a busy machine straight back to cold loads.
+ */
+export const TRANSCRIPT_CACHE_LIMIT = 128;
 /** Total stored snapshot bytes kept across every thread; the newest snapshot always survives. */
-export const TRANSCRIPT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+export const TRANSCRIPT_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 
 /** A thread's transcript snapshot: the events as saved, and the cursor to page forward from. */
 export interface CachedTranscript {
@@ -311,6 +319,8 @@ export interface CachedTranscript {
   headCursor: string | null;
   truncated: boolean;
   savedAt: string;
+  /** Pending requests + active turn at snapshot time (JSON), or null for snapshots saved before it existed. */
+  pendingJson: string | null;
 }
 
 /** A file the user attached to a prompt. `kind` is "image" when Muse saw it, "file" when it went to the workspace. */
@@ -885,9 +895,9 @@ export class MuseCodeIconStore {
 
   /** The cached transcript snapshot for instant thread opens, if one was saved. */
   readTranscriptCache(sessionId: string): CachedTranscript | null {
-    const row = this.db.prepare(`SELECT session_id, events, head_cursor, truncated, saved_at FROM transcript_cache WHERE session_id = ?`).get(sessionId) as
-      | Row
-      | undefined;
+    const row = this.db
+      .prepare(`SELECT session_id, events, head_cursor, truncated, saved_at, pending_json FROM transcript_cache WHERE session_id = ?`)
+      .get(sessionId) as Row | undefined;
     if (!row) {
       return null;
     }
@@ -897,18 +907,25 @@ export class MuseCodeIconStore {
       headCursor: row["head_cursor"] === null ? null : String(row["head_cursor"]),
       truncated: Number(row["truncated"]) === 1,
       savedAt: String(row["saved_at"]),
+      pendingJson: row["pending_json"] === null || row["pending_json"] === undefined ? null : String(row["pending_json"]),
     };
   }
 
   /** Saves a snapshot, trimming the stalest rows past the count and byte caps. */
-  writeTranscriptCache(sessionId: string, eventsJson: string, headCursor: string | null, truncated: boolean): void {
+  writeTranscriptCache(
+    sessionId: string,
+    eventsJson: string,
+    headCursor: string | null,
+    truncated: boolean,
+    pendingJson: string | null = null,
+  ): void {
     this.db
       .prepare(
-        `INSERT INTO transcript_cache (session_id, events, head_cursor, truncated, saved_at) VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO transcript_cache (session_id, events, head_cursor, truncated, saved_at, pending_json) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(session_id) DO UPDATE SET events = excluded.events, head_cursor = excluded.head_cursor,
-         truncated = excluded.truncated, saved_at = excluded.saved_at`,
+         truncated = excluded.truncated, saved_at = excluded.saved_at, pending_json = excluded.pending_json`,
       )
-      .run(sessionId, eventsJson, headCursor, truncated ? 1 : 0, nowIso());
+      .run(sessionId, eventsJson, headCursor, truncated ? 1 : 0, nowIso(), pendingJson);
     // Newest first: keep while under both caps (the just-saved snapshot always survives).
     const rows = this.db
       .prepare(`SELECT session_id, LENGTH(events) AS bytes FROM transcript_cache ORDER BY saved_at DESC, rowid DESC`)
