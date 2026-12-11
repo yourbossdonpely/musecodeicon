@@ -1704,6 +1704,36 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
+## v4.2.1 — instant thread opens
+
+- **Measured first** (copied DB + built server, real threads): cached resume
+  paint 170–409 ms for a 4 MB / 4,000-event snapshot (fold itself is 5 ms,
+  JSON parse ~26 ms — data-side costs are not the problem). The sync behind
+  the paint spawned the project's `muse serve` host and took **99–105 s** on
+  the same thread, often ending in a full reset reload. Snapshot cache held
+  20 entries/64 MB against ~4 MB snapshots, so working sets churned to cold.
+- **Pending in snapshots:** transcript snapshots now store the pending
+  approvals/userInputs and active turn (`pending_json`), so cached paints
+  restore them instead of dropping them until sync.
+- **Quiet sync:** when no host holds the session in this server run and
+  Muse's own `session.jsonl` has not moved since the snapshot (mtime check
+  over the date tree, hidden internal stores skipped), sync answers from the
+  snapshot without spawning anything. Same real thread, same data after the
+  fix: sync **33 ms** (was 105,135 ms). A moved log falls through to the
+  existing host path unchanged; WSL runtime never defers.
+- **Warming:** a fresh load quietly snapshots its project's six newest
+  uncached threads while that host is already warm (one project at a time,
+  best-effort, closed-store safe). Retention widened to 128 snapshots /
+  256 MB (Settings shows the caps).
+- **Rendering:** first paint shows the newest 40 timeline entries; earlier
+  messages chunk in with scroll preservation, and the turn rail expands the
+  window to jump. Fold/search/rail data stay whole-thread.
+- **Timing logs:** fresh loads over 1 s log host/wait breakdown to stderr.
+- **Version:** 4.2.1 in all six manifests and `package-lock.json`,
+  `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
+  links and roadmap moved on. Suites before tagging: server 388+1 skip
+  (no force-exit needed), UI 642, web 76, daemon 66, Rust 20.
+
 ## v4.2.0 — hardening sweep, per-session skills, browser tabs
 
 - **Ships:** the issues sweep below — server hardening, diagnostics bundle,

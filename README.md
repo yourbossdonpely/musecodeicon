@@ -47,11 +47,11 @@ MuseCodeIcon drives **Meta Muse Code** (your paid subscription) through the offi
 
 | Platform | File |
 |----------|------|
-| Windows | [`MuseCodeIcon_4.2.0_x64-setup.exe`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_x64-setup.exe) — ≈27 MB, installs the app, bundled Node.js and the UI. Portable instead: [`…x64-portable.zip`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_x64-portable.zip), unzip and run |
-| macOS | [`MuseCodeIcon_4.2.0_universal.dmg`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_universal.dmg) — universal, ad-hoc signed (not notarized). Or the `.app` in [`…universal-macos.zip`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_universal-macos.zip) |
-| Linux | [`MuseCodeIcon_4.2.0_amd64.AppImage`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_amd64.AppImage), [`.deb`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon_4.2.0_amd64.deb), [`.rpm`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.0/MuseCodeIcon-4.2.0-1.x86_64.rpm) |
+| Windows | [`MuseCodeIcon_4.2.1_x64-setup.exe`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_x64-setup.exe) — ≈27 MB, installs the app, bundled Node.js and the UI. Portable instead: [`…x64-portable.zip`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_x64-portable.zip), unzip and run |
+| macOS | [`MuseCodeIcon_4.2.1_universal.dmg`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_universal.dmg) — universal, ad-hoc signed (not notarized). Or the `.app` in [`…universal-macos.zip`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_universal-macos.zip) |
+| Linux | [`MuseCodeIcon_4.2.1_amd64.AppImage`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_amd64.AppImage), [`.deb`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon_4.2.1_amd64.deb), [`.rpm`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.2.1/MuseCodeIcon-4.2.1-1.x86_64.rpm) |
 
-Windows, macOS and Linux are on the [`v4.2.0` release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.2.0) (self-updating from here on; on Windows, 3.2.0 and earlier need one manual install first).
+Windows, macOS and Linux are on the [`v4.2.1` release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.2.1) (self-updating from here on; on Windows, 3.2.0 and earlier need one manual install first).
 
 > ⚠️ **Do not download `MuseCLIGUI.exe` for this app.** The 58 KB `MuseCLIGUI.exe` attached to the older `v2.6.x` releases is the *bridge GUI's launcher*, not MuseCodeIcon, and it is not standalone: it needs `muse-bridge.js` and `gui/` from `MuseCLIGUI-v2.6.2-win-x64.zip` next to it, so run on its own it stops with `Missing file: …\muse-bridge.js`. Use the installer in the table above.
 
@@ -84,7 +84,7 @@ npm run build
 
 | Output | Path |
 |--------|------|
-| Windows NSIS installer | `muse-cli-gui-desktop/apps/desktop/src-tauri/target/release/bundle/nsis/MuseCodeIcon_4.2.0_x64-setup.exe` (≈27 MB) |
+| Windows NSIS installer | `muse-cli-gui-desktop/apps/desktop/src-tauri/target/release/bundle/nsis/MuseCodeIcon_4.2.1_x64-setup.exe` (≈27 MB) |
 | App executable | `muse-cli-gui-desktop/apps/desktop/src-tauri/target/release/musecodeicon.exe` (≈14 MB) |
 
 The installer is self-signed with the author's certificate (DigiCert timestamped). The root isn't publicly trusted, so SmartScreen still warns that the publisher is unknown: click More info, then Run anyway. (v3.0.1 and v3.1.0 were re-signed after CI; v3.2.1+ are signed in CI, which is also what finally put Windows on the updater feed.) macOS and Linux bundles cannot be built here: CI builds them on their own runners, and [`v0.23.7`](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v0.23.7) publishes the universal `.dmg`, the AppImage, and the `.deb`/`.rpm` packages. CI also launches every bundle it ships: the macOS `.app` and the extracted AppImage are started headlessly and must answer their own UI on the server port the app publishes, so a release cannot go out compiled-but-never-started. What CI cannot do is click through them: no one has driven the macOS or Linux builds on a real desktop.
