@@ -49,6 +49,7 @@ import { branchProblem, parseWorktreeList, worktreeDirName, type WorktreeEntry }
 import { isMcpName, parseMcpList, type McpServerView } from "./mcp.js";
 import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, searchProjectFiles, serveProjectFile, writeProjectFile } from "./files.js";
 import { SkillIndex, type SkillIndexStatus } from "./skillIndex.js";
+import { pruneStaleFrontendAssets } from "./frontendAssets.js";
 import { SkillFeedError, pullFeed, removeFeedCache, type FeedMeta } from "./skillFeeds.js";
 import { scanSkillFolder, scanSkillPage, type FolderSkill } from "./skills.js";
 import { PathError, createDirectory, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
@@ -1225,6 +1226,18 @@ export class MuseCodeIconServer {
     // An in-memory server is a test or a one-off, where background reads would only add noise.
     if (this.options.dataDir !== ":memory:") {
       void this.skillIndexer().ensure().catch(() => undefined);
+    }
+    // One startup sweep for bundles an earlier install left behind (see frontendAssets.ts).
+    // Awaited so the folder is clean before the first page is served; failure is never fatal.
+    if (this.options.staticDir) {
+      try {
+        const pruned = await pruneStaleFrontendAssets(this.options.staticDir);
+        if (pruned.removed > 0) {
+          this.log(`Pruned ${pruned.removed} stale frontend asset${pruned.removed === 1 ? "" : "s"} from an earlier install.`);
+        }
+      } catch {
+        /* best effort: yesterday's orphans can wait for tomorrow's launch */
+      }
     }
     return { port, host: this.options.host };
   }
