@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildTimeline } from "../src/model/timeline.js";
+import { buildTimeline, windowTimeline, TIMELINE_WINDOW } from "../src/model/timeline.js";
 import type { LocalEcho, TurnView } from "../src/model/fold.js";
 import type { MspItem, ShellRun } from "../src/types.js";
 
@@ -92,5 +92,23 @@ describe("buildTimeline", () => {
       [echo("e2", "second", null, "sending", T0 + 9000), echo("e1", "first", null, "sending", T0 + 8000)],
     );
     assert.deepEqual(kinds(entries), ["turn:t1", "echo:e1", "echo:e2"]);
+  });
+});
+
+describe("windowTimeline", () => {
+  it("keeps only the newest entries, and everything when the window covers it", () => {
+    const entries = Array.from({ length: 100 }, (_, i) => i);
+    assert.deepEqual(windowTimeline(entries, TIMELINE_WINDOW), entries.slice(-TIMELINE_WINDOW));
+    assert.deepEqual(windowTimeline(entries, 100), entries);
+    assert.deepEqual(windowTimeline(entries, 250), entries);
+    assert.deepEqual(windowTimeline(entries, 0), []);
+    assert.deepEqual(windowTimeline([], 10), []);
+  });
+
+  it("always includes the newest entry, where the active turn lives", () => {
+    const entries = Array.from({ length: 500 }, (_, i) => i);
+    for (const visible of [1, 7, TIMELINE_WINDOW]) {
+      assert.equal(windowTimeline(entries, visible).at(-1), 499);
+    }
   });
 });

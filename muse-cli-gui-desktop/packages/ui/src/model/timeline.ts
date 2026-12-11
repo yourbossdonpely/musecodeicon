@@ -25,6 +25,14 @@ export function completedTime(turn: TurnView): number | null {
   return turn.info?.completedAt ?? parseTime(turn.final?.recordedAt) ?? parseTime(turn.entries[turn.entries.length - 1]?.recordedAt);
 }
 
+/** Timeline entries rendered on first paint; older ones arrive a chunk at a time. */
+export const TIMELINE_WINDOW = 40;
+
+/** The last `visible` timeline entries — the part of a long thread a fresh open actually shows. */
+export function windowTimeline<T>(timeline: readonly T[], visible: number): T[] {
+  return visible >= timeline.length ? [...timeline] : timeline.slice(timeline.length - Math.max(0, visible));
+}
+
 /**
  * Turns, shell runs and pending prompts in one time order. A prompt still on its
  * way out sorts where it was written — under the previous turn's reply and chips —

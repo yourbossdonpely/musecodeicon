@@ -2,7 +2,7 @@ import { ArrowCounterClockwiseIcon, ArrowDownIcon, CaretRightIcon, EyeIcon, Note
 import { useImeGuard } from "../../app/ime.js";
 import { speakText, speechState, stopSpeech, subscribeSpeech } from "../../app/speech.js";
 import { wakeLabels } from "../../model/monitor.js";
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import { useStickToBottom } from "use-stick-to-bottom";
 import { useApp, useController, useNow } from "../../app/context.js";
 import { useSampled } from "../../app/sampled.js";
@@ -21,7 +21,7 @@ import {
 } from "../../model/format.js";
 import { routerPriceOptions, streamingSpeed, turnCosts, turnSpeeds, type TurnCost, type TurnSpeed } from "../../model/usage.js";
 import { STARTER_PROMPTS, fallbackSuggestions, parseSuggestions, stripSuggestions } from "../../model/suggestions.js";
-import { buildTimeline, completedTime, sentTime } from "../../model/timeline.js";
+import { buildTimeline, completedTime, sentTime, TIMELINE_WINDOW, windowTimeline } from "../../model/timeline.js";
 import { formatCost } from "../../model/pricing.js";
 import { signedOut, stuckThread } from "../../model/errors.js";
 import { isReviewTurn } from "../../model/review.js";
@@ -120,6 +120,30 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
   // timeline: a command's output caused the prompt after it, and a fresh prompt sits
   // under the previous reply until the turn's own prompt replaces it.
   const timeline = useMemo(() => buildTimeline(turns, thread.shellRuns, fold.echoes), [turns, thread.shellRuns, fold.echoes]);
+  // First paint renders only the tail of a long thread; earlier entries chunk in on demand.
+  // The fold still holds everything — search, costs and the turn rail stay whole-thread.
+  const [visibleCount, setVisibleCount] = useState(TIMELINE_WINDOW);
+  useEffect(() => {
+    setVisibleCount(TIMELINE_WINDOW);
+  }, [props.sessionId]);
+  const visibleTimeline = useMemo(() => windowTimeline(timeline, visibleCount), [timeline, visibleCount]);
+  const expandAnchor = useRef<{ height: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = expandAnchor.current;
+    const scroller = scrollRef.current;
+    if (!anchor || !scroller) {
+      return;
+    }
+    expandAnchor.current = null;
+    scroller.scrollTop = anchor.top + (scroller.scrollHeight - anchor.height);
+  }, [visibleCount]);
+  const showEarlier = () => {
+    const scroller = scrollRef.current;
+    if (scroller) {
+      expandAnchor.current = { height: scroller.scrollHeight, top: scroller.scrollTop };
+    }
+    setVisibleCount((count) => count + TIMELINE_WINDOW);
+  };
 
   // Files the server kept for this thread, grouped by the turn they were sent with.
   const attachmentsByTurn = useMemo(() => {
@@ -262,7 +286,18 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
             ) : null}
             {sideOf ? <SideOriginRow parentId={sideOf} /> : null}
             {thread.load === "loading" && empty ? <LoadingPanel /> : null}
-            {timeline.map((entry) =>
+            {timeline.length > visibleCount ? (
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={showEarlier}
+                  className="enter-up inline-flex h-8 items-center gap-1.5 rounded-full bg-raised px-3 text-xs font-medium text-muted shadow-pop hover:text-fg"
+                >
+                  Show earlier messages ({(timeline.length - visibleCount).toLocaleString()} more)
+                </button>
+              </div>
+            ) : null}
+            {visibleTimeline.map((entry) =>
               entry.kind === "turn" ? (
                 <TurnBlock
                   key={entry.turn.key}
@@ -307,7 +342,19 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
             </button>
           </div>
         ) : null}
-        {turns.length >= 2 ? <TurnRail turns={turns} sessionId={props.sessionId} /> : null}
+        {turns.length >= 2 ? (
+          <TurnRail
+            turns={turns}
+            sessionId={props.sessionId}
+            onJump={(key) => {
+              const at = timeline.findIndex((entry) => entry.kind === "turn" && entry.turn.key === key);
+              if (at >= 0) {
+                const needed = timeline.length - at + 5;
+                setVisibleCount((count) => Math.max(count, needed));
+              }
+            }}
+          />
+        ) : null}
         {quote && !thread.readOnly ? (
           <button
             type="button"
@@ -334,9 +381,13 @@ export function Transcript(props: { sessionId: string; thread: ThreadState }) {
 }
 
 /** A minimap of the thread's turns: status at a glance, click a segment to jump to it. */
-function TurnRail(props: { turns: TurnView[]; sessionId: string }) {
+function TurnRail(props: { turns: TurnView[]; sessionId: string; onJump?: (key: string) => void }) {
   const jump = (key: string) => {
-    document.getElementById(`turn-${props.sessionId}-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    props.onJump?.(key);
+    // The turn may enter the rendered window this frame; scroll once it exists.
+    requestAnimationFrame(() => {
+      document.getElementById(`turn-${props.sessionId}-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   };
   // Sits left of the scrollbar track rather than over it.
   return (
