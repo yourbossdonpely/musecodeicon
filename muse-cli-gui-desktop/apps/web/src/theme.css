@@ -30,7 +30,8 @@
  * Fixes: --bg-hover 0.04 and --bg-active 0.055, --fg-subtle 0.745, --danger-text 0.775,
  * --sh-comment 0.53 in light.
  * Not covered: borders, charts, folder art and status dots are decorative, not text, and are not
- * held to 4.5:1; nothing enforces these numbers automatically, so re-measure after touching tokens.
+ * held to 4.5:1; apps/web/test/themeContrast.test.ts enforces these numbers, so re-measure
+ * after touching tokens.
  */
 :root {
   color-scheme: light;
@@ -925,6 +926,15 @@
   .sheet-in,
   /* The exit rule carries an attribute, so it outranks a bare .sheet-in here. */
   .sheet-in[data-state="closed"],
+  .pop,
+  .pop[data-state="closed"],
+  .modal-pop,
+  .modal-pop[data-state="closed"],
+  .overlay-fade,
+  .overlay-fade[data-state="closed"],
+  .toast-in,
+  .enter-up,
+  .load-fill,
   .prose-musecodeicon.streaming .tok {
     animation: none;
   }
