@@ -1704,6 +1704,81 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
+## v4.2.0 issues sweep (11 Dec 2026, unreleased)
+
+Worked the open queue one by one, in dependency order. Each item landed as its
+own commit with tests before the next began.
+
+- **#3 Server hardening:** `Host` pinning in the request path (loopback names,
+  the configured bind host, allow-listed origins' hosts; wildcard+token is the
+  remote-daemon mode), fail-closed refusal to bind non-loopback without a
+  token, and a tolerant `close()` for never-started servers. Route tests for
+  foreign Host (403), tokenless LAN bind (refused), token bind (starts).
+- **#4 UI lifecycle:** echo previews are now `data:` URLs, so tray blob URLs
+  are revoked when the tray clears on send (failed sends hand files back with
+  fresh previews); the lightbox scroll-locks the page while open.
+- **#6 Diagnostics bundle:** `GET /api/diagnostics/bundle` — counts, booleans,
+  versions and enum states only, no paths/names/keys/content by construction;
+  Settings → Environment copies it or downloads the JSON. Route test proves
+  the configured token never appears in it.
+- **#8 Catalog drift:** picker descriptions now fall back by Meta family
+  pattern, so a newly listed version is described/priced/windowed on day one;
+  `test/modelDrift.test.ts` guards every unlisted model plus hypothetical
+  next versions. Linking behavior for listed models unchanged.
+- **#2 Stale frontend assets:** `frontendAssets.ts` prunes unreferenced hashed
+  bundles under the shipped `assets/` at server startup (closure from
+  `index.html`; lazy chunks kept; non-shipped folders untouched; failures
+  non-fatal). Covers both NSIS upgrade and in-app updater paths.
+- **#7 Browser completion:** console drawer in the browser tab (refresh/clear
+  via new `browser_console_clear`), honest unavailable text in the iframe
+  fallback, TinyFish keyed/keyless boolean in env + diagnostics bundle +
+  Settings → Environment.
+- **Per-session skill allowlist (new):** the OpenCode-style selection logic —
+  each session can allow only chosen skills (`sessions.skill_selection`,
+  `NULL` = all). Store + `/api/skills/session` routes + controller filtering
+  (auto-match, library block with delta reset, composer slash menu) + tick
+  toggles in the skills strip with "Use all skills" reset. Explicitly typed
+  `/skill` names are never filtered. Documented in `docs/SKILLS.md`.
+- **#13 Browser tabs/downloads:** multi-tab per thread over the one shared
+  native pane (switch/close/new; lone blank tab reused), new-window links
+  open tabs (`browser://new-window`) instead of escaping externally, downloads
+  report via `browser://download` with a list and reveal-in-file-manager by
+  id (UI never sends a path). Remaining: site permission prompts — no
+  Tauri 2.11.5/wry handler exists; tracked openly on #13.
+- **#16 Thread cache:** transcript snapshots now trim by count (20) and bytes
+  (64 MB, newest always survives); footprint route + clear route; Settings →
+  Environment shows entries/bytes/caps with a Clear button.
+- **#17 Feed update checks:** `checkFeedUpdate` compares live indexes with
+  the last pull (index only, applies nothing); `GET /api/skills/feeds/updates`
+  aggregates per-feed without failing all; Settings feed rows badge
+  "Update" with the changed names. Pull/approval rules unchanged.
+- **#15 Accessibility:** reduced-motion now covers pop/modal/fade/toast/sheet/
+  enter/load animations; `apps/web/test/themeContrast.test.ts` enforces the
+  theme header's measured AA numbers automatically. The live region announcer
+  and focus keeper already shipped; a live screen-reader session is still
+  maintainer work, tracked on #15.
+- **#10 Mobile relay:** `GET /api/remote-access` (addresses + instructions,
+  never the token) and a Settings → Remote access section; approvals reach an
+  open phone page over the existing SSE/cookie flow, browser notifications
+  need HTTPS (documented in the instructions). The <768px floating-sidebar
+  layout already shipped.
+- **#11 Signing (code-side):** `docs/SIGNING.md` runbook and secret-gated
+  macOS hooks in `release.yml` (absent secrets = today's ad-hoc flow
+  untouched; present = keychain import, conf patch to Developer ID +
+  hardened runtime, Tauri notarization). Purchase still blocks #11.
+- **#1 Window restore VERIFIED on the packaged build (11 Dec 2026):** built
+  the release exe from this tree, drove it on this two-display machine
+  (DISPLAY1 2560×1440 @150%, DISPLAY2 1920×1080): restored the saved
+  maximized DISPLAY1 state, moved windowed then maximized onto DISPLAY2,
+  closed gracefully — saved state read `monitor: DISPLAY2, maximized: true`
+  — relaunched and confirmed the window restored maximized filling DISPLAY2
+  (rect + screenshot inspected). The original `window-state.json` was backed
+  up before and restored byte-for-byte after; no orphaned sidecars left.
+- **#14 Packaged macOS/Linux smoke:** protocol written to
+  `docs/PACKAGED-SMOKE.md`. Still blocked on hardware: this machine is
+  Windows, CI covers headless launch only, and no macOS/real-Linux desktop
+  session was available. Issue stays open with the checklist attached.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or
