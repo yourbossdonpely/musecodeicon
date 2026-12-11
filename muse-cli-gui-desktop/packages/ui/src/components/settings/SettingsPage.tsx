@@ -8,7 +8,7 @@ import type { VoiceLike } from "../../model/speech.js";
 import { modelDisplayName, modelHint } from "../../model/format.js";
 import type { MuseCodeIconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus, TranscriptCacheView } from "../../types.js";
+import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus, RemoteAccessView, TranscriptCacheView } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
@@ -1081,6 +1081,10 @@ export function SettingsPage() {
           <DiagnosticsBundleRow controller={controller} />
           <ThreadCacheRow controller={controller} />
         </Section>
+
+        <Section title="Remote access">
+          <RemoteAccessSection controller={controller} />
+        </Section>
       </div>
       </div>
 
@@ -1167,6 +1171,33 @@ export function SettingsPage() {
  * The diagnostics bundle: versions, counts and states from the server, built so no path,
  * key or prompt content can be in it. Copy for pasting into an issue, or download the JSON.
  */
+/** Phone-browser steering: this daemon's addresses and the steps, never the token itself. */
+function RemoteAccessSection(props: { controller: MuseCodeIconController }) {
+  const [view, setView] = useState<RemoteAccessView | null>(null);
+  useEffect(() => {
+    void props.controller.remoteAccess().then(setView);
+  }, [props.controller]);
+  if (!view) {
+    return <p className="px-1 py-2 text-xs text-subtle">Checking how a phone browser reaches this daemon…</p>;
+  }
+  return (
+    <div className="flex flex-col gap-1.5 px-1 py-2">
+      <Fact label="Listening on" value={`${view.host}:${view.port}`} />
+      <Fact label="Token" value={view.tokenRequired ? "Required (set at startup)" : "Not set on this server"} />
+      <Fact label="LAN addresses" value={view.lanAddresses.length > 0 ? view.lanAddresses.join(", ") : "None found"} />
+      {view.instructions.map((line, index) => (
+        <p key={index} className="text-xs leading-relaxed text-muted">
+          {line}
+        </p>
+      ))}
+      <p className="text-xs leading-relaxed text-subtle">
+        Below 768px wide the sidebar floats over the page instead of squeezing it, so the thread and composer stay
+        one-handed on a phone. Notifications on that browser use the Notifications switch above; they need HTTPS.
+      </p>
+    </div>
+  );
+}
+
 function ThreadCacheRow(props: { controller: MuseCodeIconController }) {
   const [stats, setStats] = useState<TranscriptCacheView | null>(null);
   const [note, setNote] = useState<string | null>(null);

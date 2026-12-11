@@ -737,6 +737,9 @@ export class DemoClient implements MuseCodeIconClient {
   async clearTranscriptCache() {
     return { entries: 0, bytes: 0, limitEntries: 20, maxBytes: 64 * 1024 * 1024 };
   }
+  async remoteAccess() {
+    return { host: "127.0.0.1", port: 0, lanAddresses: [] as string[], tokenRequired: false, instructions: ["demo: remote access needs a real server"] };
+  }
   async startLmStudio() {
     return { ok: false, detail: "demo: LM Studio needs a real server" };
   }

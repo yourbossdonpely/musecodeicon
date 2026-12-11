@@ -39,6 +39,7 @@ import {
   type DiagnosticsBundle,
   type SessionSkillsView,
   type TranscriptCacheView,
+  type RemoteAccessView,
   type ReasoningEffort,
   type ResearchResult,
   type RouterKind,
@@ -421,6 +422,10 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async clearTranscriptCache(): Promise<TranscriptCacheView> {
     return call<TranscriptCacheView>("POST", "/api/transcript-cache/clear", {});
+  }
+
+  async remoteAccess(): Promise<RemoteAccessView> {
+    return call<RemoteAccessView>("GET", "/api/remote-access");
   }
 
   async startLmStudio(input: { model?: string; id?: string } = {}): Promise<{ ok: boolean; detail: string; router?: RouterView }> {

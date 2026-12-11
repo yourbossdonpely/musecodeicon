@@ -252,6 +252,9 @@ class FakeClient implements MuseCodeIconClient {
   async clearTranscriptCache() {
     return { entries: 0, bytes: 0, limitEntries: 20, maxBytes: 64 * 1024 * 1024 };
   }
+  async remoteAccess() {
+    return { host: "127.0.0.1", port: 0, lanAddresses: [] as string[], tokenRequired: false, instructions: [] as string[] };
+  }
   async startLmStudio() {
     return { ok: false, detail: "not installed" };
   }

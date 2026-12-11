@@ -899,6 +899,15 @@ export interface TranscriptCacheView {
   maxBytes: number;
 }
 
+/** `/api/remote-access`: how a phone browser reaches this daemon. Never carries the token. */
+export interface RemoteAccessView {
+  host: string;
+  port: number;
+  lanAddresses: string[];
+  tokenRequired: boolean;
+  instructions: string[];
+}
+
 /** One feed update-check result: names added/changed/removed since the last pull, or why it failed. */
 export interface SkillFeedUpdateView {
   id: string;

@@ -44,6 +44,7 @@ import type {
   DiagnosticsBundle,
   SessionSkillsView,
   TranscriptCacheView,
+  RemoteAccessView,
   ResearchResult,
   RouterKind,
   RouterStatus,
@@ -179,6 +180,8 @@ export interface MuseCodeIconClient {
   /** Instant-open transcript cache footprint, and clearing it. */
   getTranscriptCache(): Promise<TranscriptCacheView>;
   clearTranscriptCache(): Promise<TranscriptCacheView>;
+  /** How a phone browser reaches this daemon; never carries the token. */
+  remoteAccess(): Promise<RemoteAccessView>;
   /** Every aonia profile MuseCodeIcon can run, with its non-secret identity. */
   listAccounts(): Promise<import("./types.js").AccountView[]>;
   /** Makes a profile; `seedFromDefault` copies settings.json and trust.json from the default login. */

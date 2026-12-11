@@ -14,6 +14,7 @@ import type {
   DiagnosticsBundle,
   SkillFeedUpdateView,
   TranscriptCacheView,
+  RemoteAccessView,
   ModelOverrideView,
   RouterKind,
   RouterStatus,
@@ -759,6 +760,15 @@ export class MuseCodeIconController {
       this.update((s) => ({ ...s, sessionSkills: { ...s.sessionSkills, [sessionId]: previous } }));
       this.lastSkillList.delete(sessionId);
       this.toast("error", "Could not save this session's skills", errorMessage(error));
+    }
+  }
+
+  /** How a phone browser reaches this daemon, for Settings; failures read as unknown. */
+  async remoteAccess(): Promise<RemoteAccessView | null> {
+    try {
+      return await this.client.remoteAccess();
+    } catch {
+      return null;
     }
   }
 

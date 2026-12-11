@@ -434,6 +434,16 @@ describe("MuseCodeIconServer", () => {
     assert.deepEqual(cleared.json.ids, null, "null restores unrestricted");
   });
 
+  it("describes phone access without ever returning the token", async () => {
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { token: "secret" });
+    const view = await get(base, "/api/remote-access?token=secret");
+    assert.equal(view.tokenRequired, true);
+    assert.ok(view.port > 0);
+    assert.ok(Array.isArray(view.lanAddresses) && Array.isArray(view.instructions));
+    assert.ok(!JSON.stringify(view).includes("secret"), "the token value never leaves the server");
+  });
+
   it("reports and clears the transcript cache footprint", async () => {
     const connection = new FakeConnection();
     const { base } = await start(connection);

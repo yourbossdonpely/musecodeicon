@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { dirname, extname, join, normalize, posix, resolve, sep, win32 } from "node:path";
 import type { Readable } from "node:stream";
 import { ProvidersService, ProviderError, type UpsertRouterInput } from "./providersService.js";
@@ -1617,6 +1617,29 @@ export class MuseCodeIconServer {
     if (method === "POST" && path === "/api/transcript-cache/clear") {
       this.store.clearTranscriptCaches();
       this.json(res, 200, this.transcriptCacheView());
+      return true;
+    }
+    // What a phone needs to steer sessions from a browser: this daemon's address and the
+    // steps, never the token itself. Non-loopback binds already refuse to start tokenless.
+    if (method === "GET" && path === "/api/remote-access") {
+      const address = this.server.address();
+      const port = typeof address === "object" && address ? address.port : this.options.port;
+      const lanAddresses = Object.values(networkInterfaces())
+        .flatMap((entries) => entries ?? [])
+        .filter((entry) => entry.family === "IPv4" && !entry.internal)
+        .map((entry) => entry.address);
+      this.json(res, 200, {
+        host: this.options.host,
+        port,
+        lanAddresses,
+        tokenRequired: this.options.token !== null,
+        instructions: [
+          `On the machine running Muse, serve the daemon on the network: musecodeicon-server --host 0.0.0.0 --port ${port} --token <choose-a-token> --static <built-web-dir>.`,
+          `On the phone browser, open http://<address-above>:${port}/#/connect and enter the token there.`,
+          "The token is exchanged for an HttpOnly cookie; approvals and questions reach the open page like on the desktop.",
+          "Browser notifications need HTTPS (a TLS proxy or tunnel): plain LAN http is not a secure context, so phones may refuse notification permission.",
+        ],
+      });
       return true;
     }
     if (method === "POST" && path === "/api/env/install") {
