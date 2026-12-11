@@ -1734,6 +1734,17 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   links and roadmap moved on. Suites before tagging: server 388+1 skip
   (no force-exit needed), UI 642, web 76, daemon 66, Rust 20.
 
+### v4.2.1 shipped
+
+- **Tag `v4.2.1`**, run `48700469076`: guard, desktop-windows, desktop-linux,
+  desktop-macos, notes and checksums — all six green first try; the
+  main-branch Tests run green too.
+- **16 assets** in the usual shape; `latest.json` reports `version: 4.2.1`
+  with all ten platform keys under `/download/v4.2.1/`, every entry signed;
+  the downloaded `MuseCodeIcon_4.2.1_x64-setup.exe` hashes to
+  `cabeb553…571c19`, exactly what `SHA256SUMS` carries; the release body
+  opens with "What's new in 4.2.1".
+
 ## v4.2.0 — hardening sweep, per-session skills, browser tabs
 
 - **Ships:** the issues sweep below — server hardening, diagnostics bundle,
