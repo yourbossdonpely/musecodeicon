@@ -1724,6 +1724,19 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
   links and roadmap moved on.
 
+### v4.2.2 shipped
+
+- **Tag `v4.2.2`**, run `48789700798`: guard, desktop-windows, desktop-linux,
+  desktop-macos, notes and checksums — all six green first try; the
+  main-branch Tests run green too.
+- **16 assets**; `latest.json` reports `version: 4.2.2` with all ten
+  platform keys under `/download/v4.2.2/`, every entry signed; the
+  downloaded `MuseCodeIcon_4.2.2_x64-setup.exe` hashes to
+  `1aefabc1…8461dadb8`, exactly what `SHA256SUMS` carries; the release body
+  opens with "What's new in 4.2.2".
+- **Suites before tagging:** server 389 pass + 1 skip (no force-exit), UI
+  642/642, web 76/76, daemon 66/66, Rust 20/20.
+
 ## v4.2.1 — instant thread opens
 
 - **Measured first** (copied DB + built server, real threads): cached resume
