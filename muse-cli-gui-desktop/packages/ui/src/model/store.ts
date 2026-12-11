@@ -332,7 +332,7 @@ export interface AppState {
   /** Each thread's file viewer. */
   filePanels: Record<string, FilePanel>;
   /** In-app browser tabs by thread; absent until first opened. */
-  browserTabs: Record<string, import("./browser.js").BrowserTabState>;
+  browserTabs: Record<string, import("./browser.js").BrowserTabsState>;
   /** Unsaved edits, by `fileKey(cwd, path)`. */
   fileDrafts: Record<string, FileDraft>;
   /** Bumped when Muse edits a file, so an open view of it reloads. By `fileKey(cwd, path)`. */

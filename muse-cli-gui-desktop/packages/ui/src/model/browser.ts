@@ -100,6 +100,73 @@ export function browserForward(state: BrowserTabState): BrowserTabState {
   return { current: next, back: [...state.back, state.current].slice(-MAX_HISTORY), fwd: rest };
 }
 
+/** Every tab a thread's browser holds, and which one is showing. One shared native pane serves them all. */
+export interface BrowserTabsState {
+  tabs: BrowserTabState[];
+  active: number;
+}
+
+export const EMPTY_BROWSER_TABS: BrowserTabsState = { tabs: [EMPTY_BROWSER_TAB], active: 0 };
+
+/** The tab currently showing; an out-of-range active index reads as the last tab. */
+export function activeBrowserTab(state: BrowserTabsState): BrowserTabState {
+  return state.tabs[Math.min(Math.max(0, state.active), state.tabs.length - 1)] ?? EMPTY_BROWSER_TAB;
+}
+
+function withActiveTab(state: BrowserTabsState, tab: BrowserTabState): BrowserTabsState {
+  const active = Math.min(Math.max(0, state.active), state.tabs.length - 1);
+  return { ...state, tabs: state.tabs.map((entry, index) => (index === active ? tab : entry)) };
+}
+
+/** Navigates the active tab, recording its history. */
+export function browserTabsGo(state: BrowserTabsState, url: string): BrowserTabsState {
+  return withActiveTab(state, browserGo(activeBrowserTab(state), url));
+}
+
+export function browserTabsBack(state: BrowserTabsState): BrowserTabsState {
+  return withActiveTab(state, browserBack(activeBrowserTab(state)));
+}
+
+export function browserTabsForward(state: BrowserTabsState): BrowserTabsState {
+  return withActiveTab(state, browserForward(activeBrowserTab(state)));
+}
+
+/** Syncs the active tab to a URL the pane reached on its own (link clicks), keeping history. */
+export function browserTabsSync(state: BrowserTabsState, url: string): BrowserTabsState {
+  const tab = activeBrowserTab(state);
+  return tab.current === url ? state : withActiveTab(state, { ...tab, current: url });
+}
+
+/**
+ * Opens a new tab and activates it. A lone blank tab is reused for the navigation instead of
+ * leaving an empty tab behind, so the first address a thread opens does not strand a stub.
+ */
+export function browserNewTab(state: BrowserTabsState, url: string | null = null): BrowserTabsState {
+  if (state.tabs.length === 1 && activeBrowserTab(state).current === null && url !== null) {
+    return browserTabsGo(state, url);
+  }
+  const tab: BrowserTabState = url === null ? EMPTY_BROWSER_TAB : browserGo(EMPTY_BROWSER_TAB, url);
+  return { tabs: [...state.tabs, tab], active: state.tabs.length };
+}
+
+/** Closes one tab; the neighbor slides in, and closing the last tab leaves one blank tab. */
+export function browserCloseTab(state: BrowserTabsState, index: number): BrowserTabsState {
+  if (index < 0 || index >= state.tabs.length) {
+    return state;
+  }
+  const tabs = state.tabs.filter((_, entry) => entry !== index);
+  if (tabs.length === 0) {
+    return EMPTY_BROWSER_TABS;
+  }
+  const active = index < state.active ? state.active - 1 : Math.min(state.active, tabs.length - 1);
+  return { tabs, active };
+}
+
+/** Makes another tab the showing one; out-of-range indexes are ignored. */
+export function browserActivateTab(state: BrowserTabsState, index: number): BrowserTabsState {
+  return index < 0 || index >= state.tabs.length || index === state.active ? state : { ...state, active: index };
+}
+
 /** Renders a native pane snapshot as ask-agent prompt context; unparseable input reads as none. */
 export function pageContextFromSnapshot(raw: string): string | null {
   let snap: unknown;

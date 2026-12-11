@@ -488,6 +488,16 @@ export interface BrowserPaneRect {
   height: number;
 }
 
+/** One download lifecycle report from the native pane. */
+export interface BrowserDownloadEvent {
+  /** Shell-side id; the UI reveals by id, never by path. */
+  id: number;
+  phase: "requested" | "finished";
+  url: string;
+  destination: string;
+  success: boolean | null;
+}
+
 /**
  * The desktop shell's native browser pane, injected by the host app. Null everywhere else
  * (demo, plain browser), where the tab falls back to an iframe. All methods reject when the
@@ -512,6 +522,12 @@ export interface NativeBrowserPane {
   onNavigated(callback: (url: string) => void): () => void;
   onLoaded(callback: (url: string) => void): () => void;
   onTitle(callback: (title: string) => void): () => void;
+  /** A link that would open a new window; the UI turns it into a new tab. */
+  onNewWindow(callback: (url: string) => void): () => void;
+  /** Download requested/finished reports for the downloads list. */
+  onDownload(callback: (event: BrowserDownloadEvent) => void): () => void;
+  /** Shows a finished download in the file manager, by its event id. */
+  revealDownload(id: number): Promise<unknown>;
 }
 
 /** One MCP server from the user's own settings, as `muse mcp list` reports it. */

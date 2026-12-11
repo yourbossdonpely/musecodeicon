@@ -16,5 +16,6 @@ commands.allow = [
   "browser_snapshot",
   "browser_console",
   "browser_console_clear",
+  "browser_reveal_download",
   "browser_screenshot",
 ]

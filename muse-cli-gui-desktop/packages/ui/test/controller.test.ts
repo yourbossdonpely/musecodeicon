@@ -3012,7 +3012,7 @@ describe("MuseCodeIconController", () => {
   it("navigates browser history per thread", async () => {
     const client = new FakeClient();
     const { controller, stop } = await started(client);
-    const tab = (id: string) => controller.store.get().browserTabs[id];
+    const tab = (id: string) => controller.browserActiveTab(id);
     controller.browserNavigate("s1", "https://example.com/a");
     controller.browserNavigate("s1", "https://example.com/b");
     assert.deepEqual(tab("s1"), { current: "https://example.com/b", back: ["https://example.com/a"], fwd: [] });
@@ -3026,6 +3026,13 @@ describe("MuseCodeIconController", () => {
     assert.equal(tab("s1")?.current, "https://example.com/b", "forward at the end is a no-op");
     controller.browserNavigate("s2", "https://example.org/");
     assert.equal(tab("s2")?.current, "https://example.org/", "each thread keeps its own tab");
+    assert.equal(tab("s1")?.current, "https://example.com/b");
+    controller.browserNewTab("s1", "https://example.net/c");
+    assert.equal(tab("s1")?.current, "https://example.net/c", "a new tab opens showing its page");
+    controller.browserActivateTab("s1", 0);
+    assert.equal(tab("s1")?.current, "https://example.com/b", "the first tab kept its place");
+    controller.browserCloseTab("s1", 1);
+    assert.equal(controller.store.get().browserTabs["s1"]?.tabs.length, 1, "closing removes the tab");
     assert.equal(tab("s1")?.current, "https://example.com/b");
     stop();
   });
@@ -3065,13 +3072,13 @@ describe("MuseCodeIconController", () => {
     controller.browserNavigate("s1", "https://example.com/a");
     controller.browserNavigate("s1", "https://example.com/b");
     controller.browserSync("s1", "https://example.com/c");
-    assert.deepEqual(controller.store.get().browserTabs["s1"], {
+    assert.deepEqual(controller.browserActiveTab("s1"), {
       current: "https://example.com/c",
       back: ["https://example.com/a"],
       fwd: [],
     });
     controller.browserSync("s9", "https://example.com/a");
-    assert.deepEqual(controller.store.get().browserTabs["s9"], { current: "https://example.com/a", back: [], fwd: [] });
+    assert.deepEqual(controller.browserActiveTab("s9"), { current: "https://example.com/a", back: [], fwd: [] });
     stop();
   });
 

@@ -29,7 +29,7 @@ import type {
   WorkflowAction,
   WorktreeView,
 } from "../types.js";
-import { browserBack, browserForward, browserGo, EMPTY_BROWSER_TAB } from "./browser.js";
+import { activeBrowserTab, browserActivateTab, browserCloseTab, browserNewTab, browserTabsBack, browserTabsForward, browserTabsGo, browserTabsSync, EMPTY_BROWSER_TABS } from "./browser.js";
 import { withSettled } from "./changes.js";
 import { describeTool, modelDisplayName, type RevertStep } from "./format.js";
 import { fileKey, fileTarget, type LineRange } from "./files.js";
@@ -4904,37 +4904,62 @@ export class MuseCodeIconController {
     this.patchPanel(sessionId, (panel) => ({ ...panel, browser: open }));
   }
 
-  /** Navigates the thread's browser tab, recording history for back/forward. */
+  /** Navigates the thread's active browser tab, recording its history. */
   browserNavigate(sessionId: string, url: string): void {
     this.update((s) => ({
       ...s,
-      browserTabs: { ...s.browserTabs, [sessionId]: browserGo(s.browserTabs[sessionId] ?? EMPTY_BROWSER_TAB, url) },
+      browserTabs: { ...s.browserTabs, [sessionId]: browserTabsGo(s.browserTabs[sessionId] ?? EMPTY_BROWSER_TABS, url) },
     }));
   }
 
   browserBack(sessionId: string): void {
-    const tab = this.state.browserTabs[sessionId];
-    if (tab) {
-      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserBack(tab) } }));
+    const tabs = this.state.browserTabs[sessionId];
+    if (tabs) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserTabsBack(tabs) } }));
     }
   }
 
   browserForward(sessionId: string): void {
-    const tab = this.state.browserTabs[sessionId];
-    if (tab) {
-      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserForward(tab) } }));
+    const tabs = this.state.browserTabs[sessionId];
+    if (tabs) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserTabsForward(tabs) } }));
     }
   }
 
-  /** Syncs the thread's tab to a URL the native pane reached on its own, keeping history. */
+  /** Syncs the thread's active tab to a URL the native pane reached on its own, keeping history. */
   browserSync(sessionId: string, url: string): void {
     this.update((s) => {
-      const tab = s.browserTabs[sessionId] ?? EMPTY_BROWSER_TAB;
-      if (tab.current === url) {
-        return s;
-      }
-      return { ...s, browserTabs: { ...s.browserTabs, [sessionId]: { ...tab, current: url } } };
+      const tabs = s.browserTabs[sessionId] ?? EMPTY_BROWSER_TABS;
+      const next = browserTabsSync(tabs, url);
+      return next === tabs ? s : { ...s, browserTabs: { ...s.browserTabs, [sessionId]: next } };
     });
+  }
+
+  /** Opens a tab (blank when no URL) and makes it the showing one. */
+  browserNewTab(sessionId: string, url: string | null = null): void {
+    this.update((s) => ({
+      ...s,
+      browserTabs: { ...s.browserTabs, [sessionId]: browserNewTab(s.browserTabs[sessionId] ?? EMPTY_BROWSER_TABS, url) },
+    }));
+  }
+
+  browserCloseTab(sessionId: string, index: number): void {
+    const tabs = this.state.browserTabs[sessionId];
+    if (tabs) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserCloseTab(tabs, index) } }));
+    }
+  }
+
+  browserActivateTab(sessionId: string, index: number): void {
+    const tabs = this.state.browserTabs[sessionId];
+    if (tabs) {
+      this.update((s) => ({ ...s, browserTabs: { ...s.browserTabs, [sessionId]: browserActivateTab(tabs, index) } }));
+    }
+  }
+
+  /** The thread's showing browser tab, for callers that need its URL without subscribing. */
+  browserActiveTab(sessionId: string): { current: string | null } {
+    return activeBrowserTab(this.state.browserTabs[sessionId] ?? EMPTY_BROWSER_TABS);
   }
 
   /** Searches the web for the browser tab; failures toast and read as no results. */

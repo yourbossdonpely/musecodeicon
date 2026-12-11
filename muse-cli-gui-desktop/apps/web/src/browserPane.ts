@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { setBrowserPane, type BrowserPaneRect, type NativeBrowserPane } from "@musecodeicon/ui";
+import { setBrowserPane, type BrowserDownloadEvent, type BrowserPaneRect, type NativeBrowserPane } from "@musecodeicon/ui";
 
 /** Hands the UI the shell's native browser pane; a no-op outside the desktop app. Call once at startup. */
 export function bindBrowserPane(): void {
@@ -32,6 +32,9 @@ export function bindBrowserPane(): void {
     onNavigated: (callback) => onEvent<{ url: string }>("browser://navigated", (payload) => callback(payload.url)),
     onLoaded: (callback) => onEvent<{ url: string }>("browser://loaded", (payload) => callback(payload.url)),
     onTitle: (callback) => onEvent<{ title: string }>("browser://title", (payload) => callback(payload.title)),
+    onNewWindow: (callback) => onEvent<{ url: string }>("browser://new-window", (payload) => callback(payload.url)),
+    onDownload: (callback) => onEvent<BrowserDownloadEvent>("browser://download", (payload) => callback(payload)),
+    revealDownload: (id) => invoke("browser_reveal_download", { id }),
   };
   setBrowserPane(pane);
 }

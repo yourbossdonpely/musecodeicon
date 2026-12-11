@@ -60,6 +60,15 @@ pane opened. In the iframe fallback it says so instead of pretending to read a f
 cannot reach. Settings → Environment shows whether TinyFish research runs keyed
 (`TINYFISH_API_KEY` in the server's environment) or keyless; only the boolean travels.
 
+Each thread's browser holds multiple tabs over the one shared pane: the strip under the
+omnibox switches, closes and adds tabs, and a link that would open a new window opens a new
+tab (`browser://new-window`, denied as a real window) instead of escaping to the system
+browser — the external button is still there for leaving on purpose. Downloads report through
+`browser://download` (requested, then finished with the saved path), list under the tab strip,
+and reveal in the file manager by id (`browser_reveal_download`); the UI never sends a path
+back. Site permission prompts have no Tauri/wry handler in the pinned stack, so pages get the
+engine's embedded defaults — that gap is tracked on issue #13 rather than papered over.
+
 The pane reports `browser://navigated`, `browser://loaded` and `browser://title`
 events, which the tab uses to sync its address bar. Links that would open a
 new window leave for the default browser instead. Ask-agent attaches the

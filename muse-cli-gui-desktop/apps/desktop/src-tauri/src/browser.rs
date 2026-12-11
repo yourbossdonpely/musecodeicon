@@ -8,7 +8,8 @@
 //! Cargo.lock pins tauri itself; re-check this module after any `cargo update`
 //! of tauri.
 
-use std::sync::{mpsc, Mutex};
+use std::collections::HashMap;
+use std::sync::{atomic::{AtomicU64, Ordering}, mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,11 @@ pub const BROWSER_LABEL: &str = "browser-pane";
 pub const BROWSER_NAVIGATED: &str = "browser://navigated";
 pub const BROWSER_LOADED: &str = "browser://loaded";
 pub const BROWSER_TITLE: &str = "browser://title";
+pub const BROWSER_NEW_WINDOW: &str = "browser://new-window";
+pub const BROWSER_DOWNLOAD: &str = "browser://download";
+
+/// Download ids handed to the UI so a finished save can be revealed by number, never by path.
+static DOWNLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// How long a page snapshot or console read may take before the command fails.
 const EVAL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -36,6 +42,8 @@ pub struct PaneRect {
 pub struct BrowserState {
     rect: Mutex<PaneRect>,
     visible: Mutex<bool>,
+    /// In-flight and finished downloads by id: the requested URL and where the engine saved it.
+    downloads: Arc<Mutex<HashMap<u64, (String, String)>>>,
 }
 
 impl Default for BrowserState {
@@ -43,6 +51,7 @@ impl Default for BrowserState {
         Self {
             rect: Mutex::new(PaneRect::default()),
             visible: Mutex::new(false),
+            downloads: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 }
@@ -62,6 +71,16 @@ struct BrowserEvent {
 #[derive(Serialize, Clone)]
 struct BrowserTitle {
     title: String,
+}
+
+/// One download lifecycle report for the UI's download list.
+#[derive(Serialize, Clone)]
+struct BrowserDownloadEvent {
+    id: u64,
+    phase: String,
+    url: String,
+    destination: String,
+    success: Option<bool>,
 }
 
 /// Only web pages load in the pane: no files, scripts, data URLs or app schemes.
@@ -178,13 +197,20 @@ fn emit_navigation(app: &AppHandle, event: &str, url: &Url) {
 }
 
 /// Creates the pane; the caller reuses an existing one instead of calling this.
-fn ensure_pane(app: &AppHandle, initial: &Url, rect: PaneRect) -> Result<Webview, String> {
+fn ensure_pane(
+    app: &AppHandle,
+    initial: &Url,
+    rect: PaneRect,
+    downloads: Arc<Mutex<HashMap<u64, (String, String)>>>,
+) -> Result<Webview, String> {
     let window = app
         .get_window("main")
         .ok_or_else(|| "The main window is not open.".to_string())?;
     let navigated = app.clone();
     let loaded = app.clone();
     let titled = app.clone();
+    let new_window = app.clone();
+    let download_app = app.clone();
     let pane = window
         .add_child(
             tauri::webview::WebviewBuilder::new(BROWSER_LABEL, WebviewUrl::External(initial.clone()))
@@ -201,10 +227,62 @@ fn ensure_pane(app: &AppHandle, initial: &Url, rect: PaneRect) -> Result<Webview
                 .on_document_title_changed(move |_, title| {
                     let _ = titled.emit(BROWSER_TITLE, BrowserTitle { title });
                 })
-                .on_new_window(|url, _| {
-                    // Links that would open a window leave for the default browser instead.
-                    let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+                .on_new_window(move |url, _| {
+                    // A link that would open a window opens a tab in this pane instead; the
+                    // UI owns tab state, so the shell just reports the URL and denies the window.
+                    emit_navigation(&new_window, BROWSER_NEW_WINDOW, &url);
                     tauri::webview::NewWindowResponse::Deny
+                })
+                .on_download(move |_, event| {
+                    match event {
+                        tauri::webview::DownloadEvent::Requested { url, destination } => {
+                            let id = DOWNLOAD_SEQ.fetch_add(1, Ordering::Relaxed);
+                            let destination_text = destination.to_string_lossy().into_owned();
+                            if let Ok(mut map) = downloads.lock() {
+                                map.insert(id, (url.to_string(), destination_text.clone()));
+                            }
+                            let _ = download_app.emit(
+                                BROWSER_DOWNLOAD,
+                                BrowserDownloadEvent {
+                                    id,
+                                    phase: "requested".to_string(),
+                                    url: url.to_string(),
+                                    destination: destination_text,
+                                    success: None,
+                                },
+                            );
+                            true
+                        }
+                        tauri::webview::DownloadEvent::Finished { url, path, success } => {
+                            let hit = downloads.lock().ok().and_then(|mut map| {
+                                let found = map.iter().find(|(_, (u, _))| *u == url.to_string()).map(|(id, _)| *id);
+                                found.and_then(|id| map.remove(&id).map(|value| (id, value)))
+                            });
+                            let (id, stored) = match &hit {
+                                Some((id, (_, destination))) => (*id, destination.clone()),
+                                None => (0, String::new()),
+                            };
+                            let destination_text = path
+                                .as_ref()
+                                .map(|value| value.to_string_lossy().into_owned())
+                                .unwrap_or(stored);
+                            if let Ok(mut map) = downloads.lock() {
+                                map.insert(id, (url.to_string(), destination_text.clone()));
+                            }
+                            let _ = download_app.emit(
+                                BROWSER_DOWNLOAD,
+                                BrowserDownloadEvent {
+                                    id,
+                                    phase: "finished".to_string(),
+                                    url: url.to_string(),
+                                    destination: destination_text,
+                                    success: Some(success),
+                                },
+                            );
+                            true
+                        }
+                        _ => true,
+                    }
                 }),
             LogicalPosition::new(rect.x, rect.y),
             LogicalSize::new(rect.width, rect.height),
@@ -236,7 +314,7 @@ pub async fn browser_show(
         }
         None => {
             let initial = target.clone().unwrap_or(Url::parse("about:blank").map_err(|e| format!("Could not open the browser pane: {e}"))?);
-            ensure_pane(&app, &initial, rect)?
+            ensure_pane(&app, &initial, rect, state.downloads.clone())?
         }
     };
     pane.show().map_err(|e| format!("Could not show the browser pane: {e}"))?;
@@ -340,6 +418,49 @@ pub async fn browser_console(app: AppHandle) -> Result<String, String> {
 pub async fn browser_console_clear(app: AppHandle) -> Result<String, String> {
     let pane = pane_of(&app)?;
     eval_text(pane, CONSOLE_CLEAR_SCRIPT).await
+}
+
+/// Shows a finished download in the file manager. The UI passes the id from the download
+/// event, never a path, so this cannot be aimed at arbitrary files.
+#[tauri::command]
+pub fn browser_reveal_download(state: State<'_, BrowserState>, id: u64) -> Result<(), String> {
+    let path = state
+        .downloads
+        .lock()
+        .map_err(|_| "Downloads are unavailable.".to_string())?
+        .get(&id)
+        .map(|(_, destination)| destination.clone())
+        .ok_or_else(|| "That download is no longer listed.".to_string())?;
+    reveal_download_path(&path)
+}
+
+#[cfg(windows)]
+fn reveal_download_path(path: &str) -> Result<(), String> {
+    std::process::Command::new("explorer")
+        .arg(format!("/select,{path}"))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Could not open Explorer: {error}"))
+}
+
+#[cfg(target_os = "macos")]
+fn reveal_download_path(path: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .args(["-R", path])
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Could not open Finder: {error}"))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn reveal_download_path(path: &str) -> Result<(), String> {
+    let parent = std::path::Path::new(path).parent().map(|dir| dir.to_path_buf());
+    let target = parent.unwrap_or_else(|| std::path::PathBuf::from(path));
+    std::process::Command::new("xdg-open")
+        .arg(&target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Could not open the file manager: {error}"))
 }
 
 /// Captures the pane as a PNG data URL. Windows only: elsewhere the engines offer no shot API.

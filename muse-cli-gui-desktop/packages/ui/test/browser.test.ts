@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { browserBack, browserForward, browserGo, EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries } from "../src/model/browser.js";
+import { activeBrowserTab, browserActivateTab, browserBack, browserCloseTab, browserForward, browserGo, browserNewTab, browserTabsBack, browserTabsGo, browserTabsSync, EMPTY_BROWSER_TAB, EMPTY_BROWSER_TABS, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries } from "../src/model/browser.js";
 
 describe("normalizeUrl", () => {
   it("adds https and trims", () => {
@@ -102,5 +102,49 @@ describe("parseConsoleEntries", () => {
     assert.deepEqual(parseConsoleEntries("not json"), []);
     assert.deepEqual(parseConsoleEntries("{}"), []);
     assert.deepEqual(parseConsoleEntries("[]"), []);
+  });
+});
+
+describe("browser tabs", () => {
+  it("reuses a lone blank tab for the first navigation, then appends new tabs", () => {
+    const first = browserNewTab(EMPTY_BROWSER_TABS, "https://a.test/");
+    assert.equal(first.tabs.length, 1, "no stub tab stranded");
+    assert.equal(activeBrowserTab(first).current, "https://a.test/");
+    const second = browserNewTab(first, "https://b.test/");
+    assert.equal(second.tabs.length, 2);
+    assert.equal(second.active, 1);
+    assert.equal(activeBrowserTab(second).current, "https://b.test/");
+    const blank = browserNewTab(second);
+    assert.equal(blank.tabs.length, 3);
+    assert.equal(activeBrowserTab(blank).current, null);
+  });
+
+  it("keeps history per tab and syncs only the active one", () => {
+    let state = browserNewTab(EMPTY_BROWSER_TABS, "https://a.test/");
+    state = browserNewTab(state, "https://b.test/");
+    state = browserTabsSync(state, "https://b.test/docs");
+    assert.equal(activeBrowserTab(state).current, "https://b.test/docs");
+    assert.deepEqual(activeBrowserTab(state).back, [], "sync does not push history");
+    state = browserTabsGo(state, "https://b.test/more");
+    state = browserActivateTab(state, 0);
+    assert.equal(activeBrowserTab(state).current, "https://a.test/", "the other tab kept its page");
+    const back = browserTabsBack(browserActivateTab(state, 1));
+    assert.equal(activeBrowserTab(back).current, "https://b.test/docs", "back stays inside its own tab");
+  });
+
+  it("closes tabs toward their neighbor and last-tab close leaves one blank tab", () => {
+    let state = browserNewTab(EMPTY_BROWSER_TABS, "https://a.test/");
+    state = browserNewTab(state, "https://b.test/");
+    state = browserNewTab(state, "https://c.test/");
+    const closedMiddle = browserCloseTab(state, 0);
+    assert.equal(closedMiddle.tabs.length, 2);
+    assert.equal(activeBrowserTab(closedMiddle).current, "https://c.test/", "closing before the active tab keeps it showing");
+    const closedActive = browserCloseTab(state, 2);
+    assert.equal(activeBrowserTab(closedActive).current, "https://b.test/");
+    const oneLeft = browserCloseTab(closedActive, 1);
+    const noneLeft = browserCloseTab(oneLeft, 0);
+    assert.equal(noneLeft.tabs.length, 1);
+    assert.equal(activeBrowserTab(noneLeft).current, null);
+    assert.equal(browserCloseTab(state, 9), state, "out-of-range close is a no-op");
   });
 });

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { getBrowserPane } from "../../app/browserPane.js";
-import { EMPTY_BROWSER_TAB, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries, type BrowserConsoleEntry } from "../../model/browser.js";
-import type { BrowserPaneRect, ResearchResult } from "../../types.js";
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, GlobeIcon, RobotIcon, TerminalWindowIcon, XIcon } from "../ui/icons.js";
+import { activeBrowserTab, browserCloseTab, EMPTY_BROWSER_TABS, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries, type BrowserConsoleEntry } from "../../model/browser.js";
+import type { BrowserDownloadEvent, BrowserPaneRect, ResearchResult } from "../../types.js";
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, GlobeIcon, PlusIcon, RobotIcon, TerminalWindowIcon, XIcon } from "../ui/icons.js";
 import { Tip } from "../ui/overlays.js";
 import { IconButton, Spinner } from "../ui/primitives.js";
 
@@ -13,6 +13,31 @@ function measurePage(el: HTMLElement | null): BrowserPaneRect {
   return { x: box?.left ?? 0, y: box?.top ?? 0, width: box?.width ?? 0, height: box?.height ?? 0 };
 }
 
+/** A tab chip's short label: the page's host, or the blank tab's name. */
+function tabLabel(url: string | null): string {
+  if (!url) {
+    return "New tab";
+  }
+  try {
+    return new URL(url).hostname || url;
+  } catch {
+    return url.slice(0, 24);
+  }
+}
+
+/** A download row's file name: the saved path's tail, falling back to the URL's tail. */
+function downloadName(download: BrowserDownloadEvent): string {
+  const fromPath = download.destination.split(/[\\/]/).filter(Boolean).at(-1);
+  if (fromPath) {
+    return fromPath;
+  }
+  try {
+    return new URL(download.url).pathname.split("/").filter(Boolean).at(-1) ?? download.url;
+  } catch {
+    return download.url;
+  }
+}
+
 /**
  * The in-app browser tab. On the desktop shell the page is a native webview pane the
  * shell draws over the page area; everywhere else (or when the pane fails) an iframe
@@ -20,7 +45,8 @@ function measurePage(el: HTMLElement | null): BrowserPaneRect {
  */
 export function BrowserView(props: { sessionId: string }) {
   const controller = useController();
-  const tab = useApp((s) => s.browserTabs[props.sessionId] ?? EMPTY_BROWSER_TAB, shallowEqual);
+  const tabsState = useApp((s) => s.browserTabs[props.sessionId] ?? EMPTY_BROWSER_TABS, shallowEqual);
+  const tab = activeBrowserTab(tabsState);
   const mcpServers = useApp((s) => s.mcpServers);
   const pane = getBrowserPane();
   const [address, setAddress] = useState(tab.current ?? "");
@@ -33,6 +59,7 @@ export function BrowserView(props: { sessionId: string }) {
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [consoleEntries, setConsoleEntries] = useState<BrowserConsoleEntry[] | null>(null);
   const [consoleBusy, setConsoleBusy] = useState(false);
+  const [downloads, setDownloads] = useState<BrowserDownloadEvent[]>([]);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const shownRef = useRef(false);
   const currentRef = useRef(tab.current);
@@ -78,10 +105,27 @@ export function BrowserView(props: { sessionId: string }) {
       );
     const stopNav = pane.onNavigated((url) => controller.browserSync(props.sessionId, url));
     const stopLoad = pane.onLoaded((url) => controller.browserSync(props.sessionId, url));
+    const stopNew = pane.onNewWindow((url) => {
+      controller.browserNewTab(props.sessionId, url);
+      if (shownRef.current) {
+        void pane.show(url, measurePage(pageRef.current)).catch(() => undefined);
+      }
+    });
+    const stopDownload = pane.onDownload((event) => {
+      setDownloads((previous) => {
+        const at = previous.findIndex((download) => download.id === event.id);
+        if (at < 0) {
+          return [...previous.slice(-19), event];
+        }
+        return previous.map((download, index) => (index === at ? event : download));
+      });
+    });
     return () => {
       cancelled = true;
       stopNav();
       stopLoad();
+      stopNew();
+      stopDownload();
       shownRef.current = false;
       void pane.hide().catch(() => undefined);
     };
@@ -140,6 +184,30 @@ export function BrowserView(props: { sessionId: string }) {
         () => setNativeFailed(true),
       );
     }
+  };
+  /** Points the shared native pane at a tab's page (blank tabs hide it via the lifecycle effect). */
+  const showTabUrl = (url: string | null) => {
+    if (native && pane && shownRef.current && url) {
+      void pane.show(url, measurePage(pageRef.current)).then(
+        () => undefined,
+        () => setNativeFailed(true),
+      );
+    }
+  };
+  const switchTab = (index: number) => {
+    controller.browserActivateTab(props.sessionId, index);
+    setResults(null);
+    showTabUrl(tabsState.tabs[index]?.current ?? null);
+  };
+  const closeTab = (index: number) => {
+    const next = browserCloseTab(tabsState, index);
+    controller.browserCloseTab(props.sessionId, index);
+    setResults(null);
+    showTabUrl(activeBrowserTab(next).current);
+  };
+  const newTab = () => {
+    controller.browserNewTab(props.sessionId);
+    setResults(null);
   };
   const submit = () => {
     if (!address.trim()) {
@@ -297,6 +365,59 @@ export function BrowserView(props: { sessionId: string }) {
               ? "The agent can browse via the browse MCP server."
               : "The agent cannot browse: the browse MCP server is off or missing."}
       </div>
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line px-2 py-1">
+        {tabsState.tabs.map((entry, index) => (
+          <span
+            key={index}
+            className={`flex shrink-0 items-center gap-1 rounded-md py-1 pl-2 pr-1 text-[11px] ${
+              index === tabsState.active ? "bg-accent-text/15 text-fg" : "text-muted hover:bg-hover"
+            }`}
+          >
+            <button type="button" className="flex min-w-0 items-center gap-1.5" title={entry.current ?? "New tab"} onClick={() => switchTab(index)}>
+              <GlobeIcon size={11} className="shrink-0" />
+              <span className="max-w-36 truncate">{tabLabel(entry.current)}</span>
+            </button>
+            {tabsState.tabs.length > 1 ? (
+              <button
+                type="button"
+                aria-label={`Close tab ${tabLabel(entry.current)}`}
+                className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-hover hover:text-fg"
+                onClick={() => closeTab(index)}
+              >
+                <XIcon size={11} />
+              </button>
+            ) : null}
+          </span>
+        ))}
+        <IconButton label="New tab" onClick={newTab}>
+          <PlusIcon size={14} />
+        </IconButton>
+      </div>
+      {downloads.length > 0 ? (
+        <ul className="max-h-28 shrink-0 overflow-y-auto border-b border-line px-3 py-1.5">
+          {downloads.map((download) => (
+            <li key={download.id} className="flex items-center gap-2 py-0.5 text-[11px]">
+              <span className="min-w-0 flex-1 truncate text-fg">{downloadName(download)}</span>
+              <span className="shrink-0 text-subtle">
+                {download.phase === "finished" ? (download.success ? "Saved" : "Failed") : "Downloading…"}
+              </span>
+              {download.phase === "finished" && download.success ? (
+                <button
+                  type="button"
+                  className="shrink-0 rounded px-1.5 py-0.5 text-accent hover:bg-hover"
+                  onClick={() => {
+                    if (pane) {
+                      void pane.revealDownload(download.id).catch(() => undefined);
+                    }
+                  }}
+                >
+                  Reveal
+                </button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1">
         {searching ? (
