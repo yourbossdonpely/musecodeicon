@@ -3,6 +3,12 @@
 The portable Windows GUI + WebSocket bridge for the `muse` CLI. Rarely changed
 since MuseCodeIcon took over; it lives on here for the machines still running it.
 
+**Maintenance mode (decided 11 Dec 2026).** This GUI is frozen: fixes only, no
+new features. New GUI work lands in
+[MuseCodeIcon](../muse-cli-gui-desktop/README.md) — including the browser pane,
+which this folder's browser panel no longer tracks. The bridge stays for the
+OpenCode/FreeBuff proxy (`:8766/v1`) and the machines still running it.
+
 **Docs:** the full write-up is below — features, screenshots, launchers, quick start,
 OpenCode/FreeBuff wiring, development, troubleshooting, changelog. The current app is
 [MuseCodeIcon](../muse-cli-gui-desktop/README.md); `READ-ME-FIRST.txt` in this folder

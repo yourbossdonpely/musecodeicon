@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose something MuseCodeIcon should do next
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: The problem
+      description: What are you trying to do today that the app makes hard or impossible?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Proposed change
+      description: The smallest useful version first, if there is one.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Alternatives considered
+      description: Workarounds you use now, or other tools that do this well.
+  - type: input
+    attributes:
+      label: Where it would live
+      description: Composer, Settings, skills strip, browser pane, server, mobile — as much as you know. Leave blank if unsure.

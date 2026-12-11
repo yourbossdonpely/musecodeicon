@@ -179,6 +179,8 @@ apps/web         same UI against a remote daemon
 - [x] Native browser pane + TinyFish web research (`v4.1.0`)
 - [ ] Post-v1: mobile relay to steer running sessions from a phone
 
+Open work is tracked on GitHub: the [v4.2.0 milestone](https://github.com/yourbossdonpely/musecodeicon/milestone/1) holds the hardening and browser-completion issues (window-restore verification, installer asset pruning, server hardening, diagnostics bundle, model-catalog drift guard, mobile relay), and [Issues](https://github.com/yourbossdonpely/musecodeicon/issues) holds everything else open.
+
 ## Install
 
 Windows: download [`MuseCodeIcon_4.1.0_x64-setup.exe`](https://github.com/yourbossdonpely/musecodeicon/releases/download/v4.1.0/MuseCodeIcon_4.1.0_x64-setup.exe) from the [v4.1.0 release](https://github.com/yourbossdonpely/musecodeicon/releases/tag/v4.1.0), or build one from source (see [From source](#from-source)) — it lands in `apps/desktop/src-tauri/target/release/bundle/nsis/`. **Not** the 58 KB `MuseCLIGUI.exe` attached to the older `v2.6.x` releases: that is the bridge GUI's launcher, needs `muse-bridge.js` and `gui/` beside it, and stops with `Missing file: ...muse-bridge.js` if you run it alone. The desktop installer is self-signed with the author's certificate (DigiCert timestamped, untrusted root — SmartScreen still warns that the publisher is unknown, so click More info, then Run anyway). From 3.2.1 on, the app checks for updates itself on Windows — see Settings → Updates. (On 3.2.0 or earlier? Install 4.1.0 once from here; those versions cannot update themselves.)

@@ -1,0 +1,33 @@
+name: Bug report
+description: Something in MuseCodeIcon is not working the way it should
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What you saw, in order. Include any error text shown in the app.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: MuseCodeIcon version and platform
+      description: Settings shows the version. Example: 4.1.0 on Windows 11, or the web UI against a remote daemon.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Anything else?
+      description: Screenshots are welcome. Please remove tokens, API keys and prompt content first — never paste credentials into an issue.

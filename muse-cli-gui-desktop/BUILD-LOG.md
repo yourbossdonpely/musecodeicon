@@ -1675,6 +1675,35 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   user agent, `CONTRIBUTING.md`'s newest tag, the changelog entry, and the
   README download links, roadmap and feature bullet.
 
+## GitHub hygiene pass — issues reconciled, bridge frozen (11 Dec 2026)
+
+- **Audit:** local `main` equals `origin/main`, latest tag `v4.1.0` published with
+  16 assets; the repo already carried 12 open issues under the `v4.2.0 hardening +
+  browser completion` milestone. Each was rechecked against the shipped code.
+- **Closed as already shipped in 3.5.0 (#5):** the composer `/` menu searches the
+  whole-folder skill index (`useRemoteSkillMatches` in `Composer.tsx`,
+  `/api/skills/matches`, controller `lookupSlashSkill`), debounced with a
+  stale-response guard — the issue's premise predated that change.
+- **Verified still open:** window-restore two-display check (#1), stale frontend
+  asset pruning (#2, no prune code exists), loopback Host pinning (#3, Host header
+  only builds share URLs), attachment-URL revoke on submit + lightbox scroll lock
+  (#4), sanitized diagnostics bundle (#6 — `POST /api/diagnostics` is code
+  diagnostics, not a bundle), console drawer + TinyFish key status (#7,
+  `browser_console` has no UI consumer), catalog drift guard (#8, `UNLISTED_MODELS`
+  still hardcoded in `client.ts`), mobile relay (#10), signing/notarization (#11,
+  blocked on certificate purchase).
+- **Decided and recorded (#9):** the bridge GUI is in maintenance mode — frozen,
+  fixes only, kept for the OpenCode/FreeBuff proxy; new GUI work lands in
+  MuseCodeIcon. Root README, bridge README and this log now say the same thing.
+- **Fixed stale docs:** the root README download table still pointed at v4.0.0;
+  moved to v4.1.0. Link audit: discussions, issues/new, security advisories and
+  the v0.23.7 tag all resolve (200).
+- **Repo settings:** About (GPL-3.0), topics (20) and Discussions (6 categories)
+  verified current; the empty Wiki is disabled so the repo's one front door is
+  the README/docs in git. Issue templates and `SECURITY.md` added.
+- **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
+  never committed.
+
 ## Unofficial notice
 
 MuseCodeIcon is an unofficial community project. Not made, endorsed, or

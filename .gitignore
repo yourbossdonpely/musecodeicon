@@ -10,3 +10,5 @@ setup.log
 .setup-warned-node
 .setup-opencode-restart
 generated_images/
+# Runtime state that must never be committed (browse relay token lives here)
+.local/

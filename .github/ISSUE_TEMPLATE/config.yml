@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/yourbossdonpely/musecodeicon/discussions
+    about: Usage questions, show-and-tell and early ideas belong in Discussions, not Issues.
+  - name: Security reports
+    url: https://github.com/yourbossdonpely/musecodeicon/security/advisories/new
+    about: Do not open a public issue for vulnerabilities — see SECURITY.md.
