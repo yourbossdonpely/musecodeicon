@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp, useController } from "../../app/context.js";
 import { errorMessage } from "../../client.js";
 import { seedTone } from "../../model/fileicons.js";
-import type { SkillEntry, SkillSearchView } from "../../types.js";
+import type { SkillEntry, SkillFeedUpdateView, SkillSearchView } from "../../types.js";
 import { ArrowClockwiseIcon, CheckIcon, PuzzlePieceIcon, TrashIcon } from "../ui/icons.js";
 import { Button, cn } from "../ui/primitives.js";
 
@@ -143,11 +143,17 @@ export function SkillFeedRows() {
   const controller = useController();
   const feeds = useApp((s) => s.skillFeeds);
   const [busy, setBusy] = useState<string | null>(null);
+  const [updates, setUpdates] = useState<Record<string, SkillFeedUpdateView>>({});
+  const loadUpdates = useCallback(() => {
+    void controller.skillFeedUpdates().then((list) => setUpdates(Object.fromEntries(list.map((update) => [update.id, update]))));
+  }, [controller]);
   useEffect(() => {
     if (feeds === null) {
       void controller.loadSkillFeeds().catch(() => undefined);
+    } else if (feeds.length > 0) {
+      loadUpdates();
     }
-  }, [controller, feeds]);
+  }, [controller, feeds, loadUpdates]);
   if (!feeds) {
     return <p className="text-xs text-subtle">Loading…</p>;
   }
@@ -161,6 +167,7 @@ export function SkillFeedRows() {
     setBusy(id);
     try {
       await controller.refreshSkillFeed(id);
+      loadUpdates();
     } finally {
       setBusy(null);
     }
@@ -176,6 +183,18 @@ export function SkillFeedRows() {
           <span className="shrink-0 tabular-nums text-2xs text-subtle">
             {feed.skills.length} skill{feed.skills.length === 1 ? "" : "s"}
           </span>
+          {updates[feed.id]?.updateAvailable ? (
+            <span
+              className="shrink-0 rounded bg-accent-text px-1 py-px text-2xs font-semibold text-black"
+              title={`New or changed: ${updates[feed.id]?.changed.join(", ") || "feed index"}. Refresh to pull them; approval rules still apply.`}
+            >
+              Update
+            </span>
+          ) : updates[feed.id]?.error ? (
+            <span className="shrink-0 text-2xs text-warn-text" title={updates[feed.id]?.error ?? undefined}>
+              check failed
+            </span>
+          ) : null}
           <button
             type="button"
             aria-label={`Refresh ${feed.url}`}

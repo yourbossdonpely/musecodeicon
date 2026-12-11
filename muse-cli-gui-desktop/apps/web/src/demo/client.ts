@@ -947,6 +947,9 @@ export class DemoClient implements MuseCodeIconClient {
     throw new Error("Skill feeds are disabled in this demo.");
   }
 
+  async checkSkillFeedUpdates() {
+    return [];
+  }
   async refreshSkillFeed(): Promise<never> {
     throw new Error("Skill feeds are disabled in this demo.");
   }

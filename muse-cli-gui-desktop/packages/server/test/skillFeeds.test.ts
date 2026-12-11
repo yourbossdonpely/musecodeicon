@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { feedIdFor, pullFeed, removeFeedCache, type PulledFeed } from "../src/skillFeeds.js";
+import { checkFeedUpdate, feedIdFor, pullFeed, removeFeedCache, type FeedMeta, type PulledFeed } from "../src/skillFeeds.js";
 
 const SKILL_BODY = "---\nname: demo\ndescription: Demo skill\n---\nBody.\n";
 
@@ -130,6 +130,58 @@ describe("pullFeed", () => {
         await assert.rejects(readFile(join(dir, pulled.id, "demo", "SKILL.md"), "utf8"));
         await assert.rejects(removeFeedCache(dir, ".."), /feed id/i);
       });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("checkFeedUpdate", () => {
+  const index = (version: string, extra: Array<{ name: string; version: string }> = []) =>
+    JSON.stringify({
+      version: 1,
+      skills: [{ name: "demo", version, files: ["SKILL.md"] }, ...extra.map((s) => ({ ...s, files: ["SKILL.md"] }))],
+    });
+
+  it("reports no update against the last pull, then names what changed", async () => {
+    const files: Record<string, FeedFile> = {
+      "/index.json": { contentType: "application/json", body: index("1.0.0") },
+      "/demo/SKILL.md": { body: SKILL_BODY },
+      "/extra/SKILL.md": { body: SKILL_BODY },
+    };
+    const { server, root } = await fakeFeed(files);
+    try {
+      await withCache(async (dir) => {
+        const pulled = await pullFeed(`${root}/index.json`, { cacheDir: dir });
+        const meta: FeedMeta = { id: pulled.id, url: pulled.url, pulledAt: pulled.pulledAt, skills: pulled.skills.map((s) => ({ name: s.name, version: s.version })) };
+        const same = await checkFeedUpdate(pulled.url, meta);
+        assert.equal(same.updateAvailable, false, "unchanged index");
+        assert.deepEqual(same.changed, []);
+
+        files["/index.json"].body = index("1.1.0", [{ name: "extra", version: "0.1.0" }]);
+        const bumped = await checkFeedUpdate(pulled.url, meta);
+        assert.equal(bumped.updateAvailable, true);
+        assert.deepEqual(bumped.changed, ["demo", "extra"], "bumped and newly added skills named");
+
+        files["/index.json"].body = JSON.stringify({ version: 1, skills: [] });
+        const emptied = await checkFeedUpdate(pulled.url, meta);
+        assert.equal(emptied.updateAvailable, true);
+        assert.deepEqual(emptied.changed, ["demo"], "a removed skill counts as changed");
+      });
+    } finally {
+      server.close();
+    }
+  });
+
+  it("treats a never-pulled feed as fully changed and surfaces fetch failures", async () => {
+    const { server, root } = await fakeFeed({
+      "/index.json": { contentType: "application/json", body: index("2.0.0") },
+    });
+    try {
+      const fresh = await checkFeedUpdate(`${root}/index.json`, null);
+      assert.equal(fresh.updateAvailable, true);
+      assert.deepEqual(fresh.changed, ["demo"]);
+      await assert.rejects(checkFeedUpdate(`${root}/missing.json`, null), /answered 404/);
     } finally {
       server.close();
     }

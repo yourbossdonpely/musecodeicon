@@ -50,6 +50,7 @@ import {
   type SkillCatalog,
   type SkillEntry,
   type SkillFeedView,
+  type SkillFeedUpdateView,
   type SkillFoldersView,
   type SkillIndexStatusView,
   type SkillPageView,
@@ -683,6 +684,10 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async refreshSkillFeed(id: string): Promise<SkillFeedView> {
     return (await call<{ feed: SkillFeedView }>("POST", `/api/skills/feeds/${encodeURIComponent(id)}/refresh`, {})).feed;
+  }
+
+  async checkSkillFeedUpdates(): Promise<SkillFeedUpdateView[]> {
+    return (await call<{ feeds: SkillFeedUpdateView[] }>("GET", "/api/skills/feeds/updates")).feeds;
   }
 
   async listMcpServers(): Promise<McpServerView[]> {

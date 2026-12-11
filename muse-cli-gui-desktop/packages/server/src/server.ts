@@ -52,7 +52,7 @@ import { isMcpName, parseMcpList, type McpServerView } from "./mcp.js";
 import { FileError, listFolder, readProjectFile, resolveInRoot, revertProjectFile, searchProjectFiles, serveProjectFile, writeProjectFile } from "./files.js";
 import { SkillIndex, type SkillIndexStatus } from "./skillIndex.js";
 import { pruneStaleFrontendAssets } from "./frontendAssets.js";
-import { SkillFeedError, pullFeed, removeFeedCache, type FeedMeta } from "./skillFeeds.js";
+import { SkillFeedError, checkFeedUpdate, pullFeed, removeFeedCache, type FeedMeta } from "./skillFeeds.js";
 import { scanSkillFolder, scanSkillPage, type FolderSkill } from "./skills.js";
 import { PathError, createDirectory, listDirectory, resolveUserPath, type DirectoryListing, type PathContext } from "./paths.js";
 import {
@@ -2139,6 +2139,30 @@ export class MuseCodeIconServer {
     }
     if (method === "GET" && path === "/api/skills/feeds") {
       this.json(res, 200, { feeds: await this.skillFeedsView() });
+      return true;
+    }
+    // Update *checks* only: compares each feed's live index with its last pull and applies
+    // nothing. A feed that cannot be reached reports an error entry instead of failing all.
+    if (method === "GET" && path === "/api/skills/feeds/updates") {
+      const checks = await Promise.all(
+        this.store.getSkillFeeds().map(async (feed) => {
+          try {
+            const view = await this.skillFeedView(feed.id, feed.url);
+            const meta: FeedMeta = { id: feed.id, url: feed.url, pulledAt: view.pulledAt ?? 0, skills: view.skills };
+            return { ...(await checkFeedUpdate(feed.url, view.pulledAt === null ? null : meta)), id: feed.id, error: null as string | null };
+          } catch (error) {
+            return {
+              id: feed.id,
+              url: feed.url,
+              updateAvailable: false,
+              changed: [] as string[],
+              checkedAt: Date.now(),
+              error: error instanceof Error ? error.message : String(error),
+            };
+          }
+        }),
+      );
+      this.json(res, 200, { feeds: checks });
       return true;
     }
     if (method === "POST" && path === "/api/skills/feeds") {

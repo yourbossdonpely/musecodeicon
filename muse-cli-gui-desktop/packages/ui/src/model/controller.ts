@@ -12,6 +12,7 @@ import type {
   PolishMode,
   ProvidersSnapshot,
   DiagnosticsBundle,
+  SkillFeedUpdateView,
   TranscriptCacheView,
   ModelOverrideView,
   RouterKind,
@@ -4049,6 +4050,15 @@ export class MuseCodeIconController {
       this.toast("success", "Skill feed refreshed", `${feed.skills.length} skill${feed.skills.length === 1 ? "" : "s"}.`);
     } catch (error) {
       this.toast("error", "Could not refresh the skill feed", errorMessage(error));
+    }
+  }
+
+  /** Checks every feed for unpublished changes without applying them; failures read as no updates. */
+  async skillFeedUpdates(): Promise<SkillFeedUpdateView[]> {
+    try {
+      return await this.client.checkSkillFeedUpdates();
+    } catch {
+      return [];
     }
   }
 

@@ -899,6 +899,16 @@ export interface TranscriptCacheView {
   maxBytes: number;
 }
 
+/** One feed update-check result: names added/changed/removed since the last pull, or why it failed. */
+export interface SkillFeedUpdateView {
+  id: string;
+  url: string;
+  updateAvailable: boolean;
+  changed: string[];
+  checkedAt: number;
+  error: string | null;
+}
+
 export type MuseCodeIconEvent =
   | { type: "hello"; version: string }
   | { type: "msp"; sessionId: string; method: string; params: Record<string, unknown>; at: number }

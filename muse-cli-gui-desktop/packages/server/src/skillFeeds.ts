@@ -250,6 +250,45 @@ export async function pullFeed(
   }
 }
 
+/** What one update check found: names added, version-changed, or removed since the last pull. */
+export interface FeedUpdateCheck {
+  id: string;
+  url: string;
+  updateAvailable: boolean;
+  changed: string[];
+  checkedAt: number;
+}
+
+/**
+ * Compares a feed's live index against the last pull's meta — index only, nothing is
+ * downloaded or applied, so checking can never change what skills do. A never-pulled feed
+ * reports every remote skill as changed.
+ */
+export async function checkFeedUpdate(
+  url: string,
+  meta: FeedMeta | null,
+  opts: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<FeedUpdateCheck> {
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 15000;
+  const index = await fetchFeed(url, fetchImpl, timeoutMs);
+  if (index.status < 200 || index.status >= 300) {
+    throw new SkillFeedError(502, `The feed answered ${index.status}.`);
+  }
+  const remote = parseIndex(await readCapped(index, INDEX_MAX_BYTES, "The feed index"));
+  const known = new Map((meta?.skills ?? []).map((skill) => [skill.name, skill.version]));
+  const remoteNames = new Set(remote.map((skill) => skill.name));
+  const changed = remote.filter((skill) => known.get(skill.name) !== skill.version).map((skill) => skill.name);
+  const removed = [...known.keys()].filter((name) => !remoteNames.has(name));
+  return {
+    id: feedIdFor(url),
+    url,
+    updateAvailable: meta === null || changed.length > 0 || removed.length > 0,
+    changed: [...changed, ...removed],
+    checkedAt: Date.now(),
+  };
+}
+
 /** Drops a feed's cache and meta; a missing feed is already gone. */
 export async function removeFeedCache(cacheDir: string, feedId: string): Promise<void> {
   if (!FEED_ID.test(feedId)) {

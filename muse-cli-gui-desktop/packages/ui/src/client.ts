@@ -23,6 +23,7 @@ import type {
   SkillCatalog,
   SkillEntry,
   SkillFeedView,
+  SkillFeedUpdateView,
   SkillFoldersView,
   SkillIndexStatusView,
   SkillPageView,
@@ -292,6 +293,8 @@ export interface MuseCodeIconClient {
   removeSkillFeed(id: string): Promise<void>;
   /** Re-pulls a feed in place. */
   refreshSkillFeed(id: string): Promise<SkillFeedView>;
+  /** Compares every feed's live index with its last pull; applies nothing. */
+  checkSkillFeedUpdates(): Promise<SkillFeedUpdateView[]>;
   /** The user's MCP servers. */
   listMcpServers(): Promise<McpServerView[]>;
   /** Adds an MCP server to user settings: a URL, or a command with arguments. */

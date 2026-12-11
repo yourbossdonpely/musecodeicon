@@ -489,6 +489,10 @@ class FakeClient implements MuseCodeIconClient {
     }
     return feed;
   }
+  feedUpdates: import("../src/types.js").SkillFeedUpdateView[] = [];
+  async checkSkillFeedUpdates() {
+    return [...this.feedUpdates];
+  }
   skillFolderError: Error | null = null;
   async listSkillFolders() {
     if (this.skillFolderError) {
