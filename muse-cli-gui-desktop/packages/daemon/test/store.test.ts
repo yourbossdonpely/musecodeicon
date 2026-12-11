@@ -22,6 +22,22 @@ describe("MuseCodeIconStore", () => {
     assert.equal(sessions[0]?.id, "s1");
   });
 
+  it("round-trips a session's skill allowlist, null meaning unrestricted", () => {
+    const store = new MuseCodeIconStore();
+    after(() => store.close());
+    const project = store.upsertProject("/work/p");
+    store.recordSession({ id: "s1", projectId: project.id });
+    assert.equal(store.sessionSkillSelection("s1"), null, "new sessions allow every skill");
+    assert.equal(store.setSessionSkillSelection("s1", ["folder:docker"]), true);
+    assert.deepEqual(store.sessionSkillSelection("s1"), ["folder:docker"]);
+    assert.deepEqual(store.getSession("s1")?.skillSelection, ["folder:docker"]);
+    assert.equal(store.setSessionSkillSelection("s1", []), true, "an empty allowlist allows none");
+    assert.deepEqual(store.sessionSkillSelection("s1"), []);
+    assert.equal(store.setSessionSkillSelection("s1", null), true, "null restores unrestricted");
+    assert.equal(store.sessionSkillSelection("s1"), null);
+    assert.equal(store.setSessionSkillSelection("missing", []), false, "unknown sessions refuse");
+  });
+
   it("keeps the commands MuseCodeIcon ran for a thread", () => {
     const store = new MuseCodeIconStore();
     after(() => store.close());

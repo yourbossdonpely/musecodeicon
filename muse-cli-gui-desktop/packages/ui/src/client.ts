@@ -41,6 +41,7 @@ import type {
   PickerModel,
   ProvidersSnapshot,
   DiagnosticsBundle,
+  SessionSkillsView,
   ResearchResult,
   RouterKind,
   RouterStatus,
@@ -170,6 +171,9 @@ export interface MuseCodeIconClient {
   setTitleSettings(patch: { enabled?: boolean; modelId?: string | null }): Promise<TitleSettings>;
   getSandboxSettings(): Promise<SandboxSettings>;
   setSandboxSettings(patch: { disabled?: boolean }): Promise<SandboxSettings>;
+  /** One session's skill allowlist; null ids = every skill may apply in that session. */
+  getSessionSkills(sessionId: string): Promise<SessionSkillsView>;
+  setSessionSkills(sessionId: string, ids: string[] | null): Promise<SessionSkillsView>;
   /** Every aonia profile MuseCodeIcon can run, with its non-secret identity. */
   listAccounts(): Promise<import("./types.js").AccountView[]>;
   /** Makes a profile; `seedFromDefault` copies settings.json and trust.json from the default login. */

@@ -66,3 +66,11 @@ into the outgoing prompt itself.
 - A skill whose content changed since approval needs re-approval; remote skills
   need approval on first sight too. Approvals live in Settings state, keyed by
   skill id to a content hash.
+- **Per-session allowlist:** ticking a skill's check in the skills strip decides
+  what this thread may use — auto-matching, the library list on each send, and
+  the composer's `/` menu only offer allowed skills. Unticking the first one
+  starts from the loaded catalog; "Use all skills" clears the restriction back
+  to unrestricted. The choice is stored per session (`/api/skills/session`), so
+  one thread can be docker-only while the next uses everything. Explicitly
+  typing `/skill <name>` always works: naming a skill is the user's own choice,
+  never filtered.

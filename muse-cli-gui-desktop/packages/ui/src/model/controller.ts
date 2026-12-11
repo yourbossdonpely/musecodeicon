@@ -726,6 +726,46 @@ export class MuseCodeIconController {
     }
   }
 
+  private sessionSkillsLoaded = new Set<string>();
+
+  /** Loads one session's skill allowlist once; a failure leaves the session unrestricted. */
+  async loadSessionSkills(sessionId: string): Promise<void> {
+    if (this.sessionSkillsLoaded.has(sessionId)) {
+      return;
+    }
+    this.sessionSkillsLoaded.add(sessionId);
+    try {
+      const view = await this.client.getSessionSkills(sessionId);
+      this.update((s) => ({ ...s, sessionSkills: { ...s.sessionSkills, [sessionId]: view.ids } }));
+    } catch {
+      this.sessionSkillsLoaded.delete(sessionId);
+    }
+  }
+
+  /**
+   * Sets one session's skill allowlist (null = every skill). Optimistic, with revert on
+   * failure; the library delta resets so the next send carries the full filtered list
+   * instead of a delta computed against the old selection.
+   */
+  async setSessionSkillSelection(sessionId: string, ids: string[] | null): Promise<void> {
+    const previous = this.state.sessionSkills[sessionId] ?? null;
+    this.lastSkillList.delete(sessionId);
+    this.update((s) => ({ ...s, sessionSkills: { ...s.sessionSkills, [sessionId]: ids } }));
+    try {
+      await this.client.setSessionSkills(sessionId, ids);
+    } catch (error) {
+      this.update((s) => ({ ...s, sessionSkills: { ...s.sessionSkills, [sessionId]: previous } }));
+      this.lastSkillList.delete(sessionId);
+      this.toast("error", "Could not save this session's skills", errorMessage(error));
+    }
+  }
+
+  /** A session's catalog, narrowed to its allowlist when it has one. */
+  private skillsForSession(sessionId: string | null, skills: SkillEntry[]): SkillEntry[] {
+    const ids = sessionId ? this.state.sessionSkills[sessionId] : undefined;
+    return Array.isArray(ids) ? skills.filter((skill) => ids.includes(skill.id)) : skills;
+  }
+
   /** Saves (or adds) a router; it only reaches the picker once its probe passed. */
   async saveProvider(input: {
     id?: string;
@@ -1756,7 +1796,7 @@ export class MuseCodeIconController {
     if (!catalog || catalog.status !== "ready") {
       return null;
     }
-    const skill = routeSkill(trimmed, catalog.skills);
+    const skill = routeSkill(trimmed, this.skillsForSession(sessionId, catalog.skills));
     return skill ? { skill, cwd } : null;
   }
 
@@ -1780,13 +1820,14 @@ export class MuseCodeIconController {
     if (!catalog || catalog.status !== "ready") {
       return noop;
     }
-    const total = catalog.folders?.total ?? catalog.skills.length;
+    const filtered = this.skillsForSession(bound, catalog.skills);
+    const total = filtered === catalog.skills ? (catalog.folders?.total ?? catalog.skills.length) : filtered.length;
     if (bound === null) {
       return { text: skillListBlock(catalog.skills, total), commit: noop.commit };
     }
-    const current = skillListEntries(catalog.skills).slice(0, SKILL_LIST_LIMIT);
+    const current = skillListEntries(filtered).slice(0, SKILL_LIST_LIMIT);
     const last = this.lastSkillList.get(bound);
-    const text = last ? skillListDelta(last.entries, last.total, current, total) : skillListBlock(catalog.skills, total);
+    const text = last ? skillListDelta(last.entries, last.total, current, total) : skillListBlock(filtered, total);
     return {
       text,
       commit: () => {

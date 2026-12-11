@@ -1916,6 +1916,46 @@ export class MuseCodeIconServer {
       this.json(res, 200, { skill: skill ? folderSkillView(skill) : null });
       return true;
     }
+    // One session's skill allowlist: null ids means every skill may apply there; an array means
+    // only those ids are offered to (and auto-matched in) that session. Explicitly typed
+    // /skill invocations are never filtered — naming a skill is the user's own choice.
+    if (method === "GET" && path === "/api/skills/session") {
+      const sessionId = url.searchParams.get("sessionId") ?? "";
+      if (!sessionId) {
+        throw new HttpError(400, "sessionId is required.");
+      }
+      if (!this.store.getSession(sessionId)) {
+        throw new HttpError(404, "Unknown session.");
+      }
+      this.json(res, 200, { sessionId, ids: this.store.sessionSkillSelection(sessionId) });
+      return true;
+    }
+    if (method === "POST" && path === "/api/skills/session") {
+      const body = await this.readBody(req);
+      const sessionId = str(body["sessionId"]) ?? "";
+      if (!sessionId) {
+        throw new HttpError(400, "sessionId is required.");
+      }
+      if (!this.store.getSession(sessionId)) {
+        throw new HttpError(404, "Unknown session.");
+      }
+      const raw = body["ids"];
+      let ids: string[] | null;
+      if (raw === null) {
+        ids = null;
+      } else if (
+        Array.isArray(raw) &&
+        raw.length <= 10_000 &&
+        raw.every((id) => typeof id === "string" && id.length > 0 && id.length <= 300)
+      ) {
+        ids = [...new Set(raw as string[])];
+      } else {
+        throw new HttpError(400, "ids must be null or an array of skill id strings.");
+      }
+      this.store.setSessionSkillSelection(sessionId, ids);
+      this.json(res, 200, { sessionId, ids: this.store.sessionSkillSelection(sessionId) });
+      return true;
+    }
     if (method === "GET" && path === "/api/slash") {
       const listing = await this.listSkills(normalizeCwd(url.searchParams.get("cwd") ?? ""), url.searchParams.get("sessionId"));
       // Warm the whole-folder index behind the catalog: the composer's dynamic /skill list and

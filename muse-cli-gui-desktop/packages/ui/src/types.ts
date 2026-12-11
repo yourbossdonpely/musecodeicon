@@ -869,6 +869,12 @@ export interface DiagnosticsBundle {
   tail: unknown;
 }
 
+/** One session's skill allowlist; null ids means every skill may apply in that session. */
+export interface SessionSkillsView {
+  sessionId: string;
+  ids: string[] | null;
+}
+
 export type MuseCodeIconEvent =
   | { type: "hello"; version: string }
   | { type: "msp"; sessionId: string; method: string; params: Record<string, unknown>; at: number }

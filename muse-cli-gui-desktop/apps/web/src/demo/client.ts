@@ -725,6 +725,12 @@ export class DemoClient implements MuseCodeIconClient {
       tail: {},
     };
   }
+  async getSessionSkills(sessionId: string) {
+    return { sessionId, ids: null as string[] | null };
+  }
+  async setSessionSkills(sessionId: string, ids: string[] | null) {
+    return { sessionId, ids };
+  }
   async startLmStudio() {
     return { ok: false, detail: "demo: LM Studio needs a real server" };
   }

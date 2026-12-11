@@ -3,7 +3,7 @@ import { useApp, useController } from "../../app/context.js";
 import { errorMessage } from "../../client.js";
 import { seedTone } from "../../model/fileicons.js";
 import type { SkillEntry, SkillSearchView } from "../../types.js";
-import { ArrowClockwiseIcon, PuzzlePieceIcon, TrashIcon } from "../ui/icons.js";
+import { ArrowClockwiseIcon, CheckIcon, PuzzlePieceIcon, TrashIcon } from "../ui/icons.js";
 import { Button, cn } from "../ui/primitives.js";
 
 /** One more folder of skills to keep, by typed path. The server refuses what is not a folder. */
@@ -209,6 +209,8 @@ export function SkillFeedRows() {
  */
 export function WorkspaceSkills(props: { sessionId: string; cwd: string; onPick: () => void; query?: string }) {
   const controller = useController();
+  const selection = useApp((s) => s.sessionSkills[props.sessionId]);
+  const catalogSkills = useApp((s) => s.skills[props.cwd]?.skills);
   const query = (props.query ?? "").trim();
   const [skills, setSkills] = useState<SkillEntry[]>([]);
   const [total, setTotal] = useState<number | null>(null);
@@ -314,7 +316,8 @@ export function WorkspaceSkills(props: { sessionId: string; cwd: string; onPick:
   // Opening the strip is what starts the index build on a fresh install; it runs behind this list.
   useEffect(() => {
     void controller.skillIndexStatus().catch(() => undefined);
-  }, [controller]);
+    void controller.loadSessionSkills(props.sessionId);
+  }, [controller, props.sessionId]);
   // The next page is asked for when the end of the list comes into view.
   useEffect(() => {
     const node = sentinel.current;
@@ -335,6 +338,13 @@ export function WorkspaceSkills(props: { sessionId: string; cwd: string; onPick:
   const pick = (skill: SkillEntry) => {
     controller.prefillComposer(props.sessionId, `/${skill.name} `);
     props.onPick();
+  };
+  const allowedInSession = (skill: SkillEntry): boolean => !Array.isArray(selection) || selection.includes(skill.id);
+  /** Ticks a skill in or out of this session only; unticking the first one starts from the loaded catalog. */
+  const toggleInSession = (skill: SkillEntry) => {
+    const current = Array.isArray(selection) ? selection : (catalogSkills ?? skills).map((entry) => entry.id);
+    const next = current.includes(skill.id) ? current.filter((id) => id !== skill.id) : [...current, skill.id];
+    void controller.setSessionSkillSelection(props.sessionId, next);
   };
   // Empty states hold their height: the strip must not collapse while a search runs.
   if (error && skills.length === 0) {
@@ -367,6 +377,18 @@ export function WorkspaceSkills(props: { sessionId: string; cwd: string; onPick:
             } folders searched`}
         {refreshing ? " — Loading…" : ""}
       </p>
+      {Array.isArray(selection) ? (
+        <p className="px-2 pb-0.5 text-2xs text-subtle">
+          Only {selection.length} skill{selection.length === 1 ? "" : "s"} allowed in this thread.{" "}
+          <button
+            type="button"
+            className="underline decoration-dotted underline-offset-2 hover:text-fg"
+            onClick={() => void controller.setSessionSkillSelection(props.sessionId, null)}
+          >
+            Use all skills
+          </button>
+        </p>
+      ) : null}
       {shownQuery !== "" && indexState === "scanning" ? (
         <p className="px-2 pb-1 text-2xs text-subtle">
           The skill index is still being built, so this search read the folders directly.
@@ -381,12 +403,25 @@ export function WorkspaceSkills(props: { sessionId: string; cwd: string; onPick:
       ) : null}
       <ul className="max-h-64 overflow-y-auto">
       {skills.map((skill) => (
-        <li key={skill.id}>
+        <li key={skill.id} className="flex items-center gap-0.5 pr-1">
+          <button
+            type="button"
+            aria-pressed={allowedInSession(skill)}
+            aria-label={allowedInSession(skill) ? `Remove ${skill.name} from this thread` : `Allow ${skill.name} in this thread`}
+            title={allowedInSession(skill) ? "Allowed in this thread — click to remove" : "Not allowed in this thread — click to allow"}
+            onClick={() => toggleInSession(skill)}
+            className={cn(
+              "ml-0.5 flex size-6 shrink-0 items-center justify-center rounded-md transition-colors",
+              allowedInSession(skill) ? "bg-accent-text/15 text-accent" : "text-subtle hover:bg-hover hover:text-fg",
+            )}
+          >
+            <CheckIcon size={13} className={allowedInSession(skill) ? undefined : "opacity-30"} />
+          </button>
           <button
             type="button"
             onClick={() => pick(skill)}
             title={skill.description || skill.name}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent-text/10 focus-visible:bg-accent-text/10 focus-visible:outline-none"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-accent-text/10 focus-visible:bg-accent-text/10 focus-visible:outline-none"
           >
             <PuzzlePieceIcon size={13} className={cn("shrink-0", seedTone(skill.name))} />
             <span className="min-w-0 flex-1">

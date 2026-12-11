@@ -238,6 +238,14 @@ class FakeClient implements MuseCodeIconClient {
       tail: {},
     };
   }
+  sessionSkills = new Map<string, string[] | null>();
+  async getSessionSkills(sessionId: string) {
+    return { sessionId, ids: this.sessionSkills.get(sessionId) ?? null };
+  }
+  async setSessionSkills(sessionId: string, ids: string[] | null) {
+    this.sessionSkills.set(sessionId, ids);
+    return { sessionId, ids };
+  }
   async startLmStudio() {
     return { ok: false, detail: "not installed" };
   }
@@ -3468,6 +3476,33 @@ describe("MuseCodeIconController", () => {
     assert.ok(sent.text.includes("Instructions for folder:docker."));
     assert.equal(sent.displayText, "rebuild the docker images");
     assert.equal(controller.store.get().toasts.at(-1)?.title, "Applied skill: docker");
+    stop();
+  });
+
+  it("honors a session skill allowlist: excluded skills neither route nor list", async () => {
+    const client = new FakeClient();
+    client.skills = [
+      {
+        id: "folder:docker",
+        name: "docker",
+        displayName: "docker",
+        description: "Build and run containers",
+        shortDescription: null,
+        scope: "folder",
+        activation: "user-invocable-only",
+      },
+    ];
+    const { controller, stop } = await started(client);
+    await controller.loadSkills("/work/app");
+    await controller.setSessionSkillSelection("s1", []);
+    await controller.send("rebuild the docker images");
+    const excluded = client.sent.at(-1)!;
+    assert.ok(!excluded.text.includes("skill-body"), "an excluded skill does not auto-apply");
+    assert.ok(!excluded.text.includes("Build and run containers"), "nor ride in the library list");
+
+    await controller.setSessionSkillSelection("s1", ["folder:docker"]);
+    await controller.send("rebuild the docker images");
+    assert.ok(client.sent.at(-1)?.text.includes('<skill-body id="folder:docker">'), "allowed again, it routes");
     stop();
   });
 

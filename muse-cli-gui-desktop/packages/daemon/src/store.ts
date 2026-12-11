@@ -70,6 +70,8 @@ export interface SessionRecord {
   accountId: string | null;
   /** For a side chat, the main session it was opened from; null otherwise. Set once, never changed. */
   sideOf: string | null;
+  /** Skill ids allowed in this session only; null means every skill (the default). */
+  skillSelection: string[] | null;
 }
 
 export type SettledOverride = "settled" | "active";
@@ -291,6 +293,8 @@ const MIGRATIONS: { table: string; column: string; ddl: string }[] = [
   { table: "projects", column: "default_account_id", ddl: "ALTER TABLE projects ADD COLUMN default_account_id TEXT" },
   { table: "sessions", column: "pinned", ddl: "ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0" },
   { table: "sessions", column: "side_of", ddl: "ALTER TABLE sessions ADD COLUMN side_of TEXT" },
+  // JSON array of skill ids allowed in this session; NULL = unrestricted (every skill), the default.
+  { table: "sessions", column: "skill_selection", ddl: "ALTER TABLE sessions ADD COLUMN skill_selection TEXT" },
 ];
 
 type Row = Record<string, string | number | null>;
@@ -930,6 +934,19 @@ export class MuseCodeIconStore {
     return { entries: Number(row["n"] ?? 0), bytes: Number(row["bytes"] ?? 0) };
   }
 
+  /** The skill allowlist for one session: ids, or null when the session allows every skill. */
+  sessionSkillSelection(sessionId: string): string[] | null {
+    return this.getSession(sessionId)?.skillSelection ?? null;
+  }
+
+  /** Sets (or clears, with null) one session's skill allowlist. False when the session is unknown. */
+  setSessionSkillSelection(sessionId: string, ids: readonly string[] | null): boolean {
+    const result = this.db
+      .prepare(`UPDATE sessions SET skill_selection = ? WHERE id = ?`)
+      .run(ids === null ? null : JSON.stringify([...ids]), sessionId);
+    return result.changes > 0;
+  }
+
   /** Every scheduled agent run, oldest first. */
   listSchedules(): ScheduleRecord[] {
     const rows = this.db.prepare(`SELECT * FROM schedules ORDER BY created_at`).all() as Row[];
@@ -1151,6 +1168,20 @@ export class MuseCodeIconStore {
       sandboxDisabled: row["sandbox_disabled"] === null || row["sandbox_disabled"] === undefined ? null : Number(row["sandbox_disabled"]) === 1,
       accountId: row["account_id"] === null || row["account_id"] === undefined ? null : String(row["account_id"]),
       sideOf: row["side_of"] === null || row["side_of"] === undefined ? null : String(row["side_of"]),
+      skillSelection: parseSkillSelection(row["skill_selection"]),
     };
+  }
+}
+
+/** A stored session skill allowlist: a JSON string array, or null for unrestricted/malformed. */
+function parseSkillSelection(value: unknown): string[] | null {
+  if (typeof value !== "string" || !value) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value) as unknown;
+    return Array.isArray(parsed) && parsed.every((id) => typeof id === "string") ? (parsed as string[]) : null;
+  } catch {
+    return null;
   }
 }

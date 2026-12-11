@@ -471,15 +471,27 @@ export function Composer(props: ComposerProps) {
       void controller.loadSkills(props.cwd);
     }
   }, [slashing, props.cwd, controller]);
+  // This session's skill allowlist narrows the menu below; loading is once per session.
+  useEffect(() => {
+    if (props.sessionId) {
+      void controller.loadSessionSkills(props.sessionId);
+    }
+  }, [controller, props.sessionId]);
+  const sessionSkillIds = useApp((s) => (props.sessionId ? s.sessionSkills[props.sessionId] : undefined));
   // The catalog is capped; these matches come from the whole-folder index as the user types.
   const remote = useRemoteSkillMatches(text, caret, slashing);
   const remoteQuery = slashing ? (skillQueryFor(text, caret)?.query ?? "") : "";
   const remoteSkills = remote.query === remoteQuery ? remote.skills : NO_SKILLS;
   const remoteLoading = remote.query === remoteQuery && remote.loading;
-  const commands = useMemo(
-    () => slashCommands([...(skills?.skills ?? []), ...remoteSkills], { inThread: Boolean(props.sessionId) }),
-    [skills?.skills, remoteSkills, props.sessionId],
-  );
+  const commands = useMemo(() => {
+    const base = skills?.skills ?? [];
+    // A session allowlist narrows both the loaded catalog and index matches. Explicitly typed
+    // names still resolve server-side; this only governs what the menu offers and auto-matches.
+    const list = Array.isArray(sessionSkillIds)
+      ? [...base.filter((skill) => sessionSkillIds.includes(skill.id)), ...remoteSkills.filter((skill) => sessionSkillIds.includes(skill.id))]
+      : [...base, ...remoteSkills];
+    return slashCommands(list, { inThread: Boolean(props.sessionId) });
+  }, [skills?.skills, remoteSkills, props.sessionId, sessionSkillIds]);
   const word = /^\/\S*/.exec(text)?.[0] ?? null;
   /** The menu for a caret position. Keys read the caret live: a restored draft moves it without a select event. */
   const menuAt = (at: number): SlashMenuView | null => {

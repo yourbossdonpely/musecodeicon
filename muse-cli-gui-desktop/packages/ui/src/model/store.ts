@@ -272,6 +272,8 @@ export interface AppState {
   route: Route;
   threads: Record<string, ThreadState>;
   models: ModelOption[];
+  /** Per-session skill allowlists by session id; null = every skill may apply there. */
+  sessionSkills: Record<string, string[] | null>;
   /** Saved router providers and the picker's columns; null until the first load answers. */
   providers: ProvidersSnapshot | null;
   /** Server-owned thread-title switch and model; null until the first boot load answers. */
@@ -370,6 +372,7 @@ export function initialState(prefs: Prefs): AppState {
     route: { kind: "home" },
     threads: {},
     models: [],
+    sessionSkills: {},
     providers: null,
     titleSettings: null,
     sandboxSettings: null,

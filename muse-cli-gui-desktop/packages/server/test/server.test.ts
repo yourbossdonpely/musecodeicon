@@ -412,6 +412,28 @@ describe("MuseCodeIconServer", () => {
     }
   });
 
+  it("stores a per-session skill allowlist behind the skills/session routes", async () => {
+    const connection = new FakeConnection();
+    connection.replies.set("session/start", { session: { sessionId: "s1", modelId: "muse-spark-1.3" } });
+    const { base } = await start(connection);
+    const created = await send(base, "/api/sessions", { cwd: "/work/proj" });
+    const sessionId = created.json.session.sessionId as string;
+    const get = async (id: string): Promise<any> => (await fetch(`${base}/api/skills/session?sessionId=${id}`)).json();
+    assert.deepEqual(await get(sessionId), { sessionId, ids: null }, "a new session allows every skill");
+
+    const set = await send(base, "/api/skills/session", { sessionId, ids: ["folder:docker", "folder:docker"] });
+    assert.equal(set.status, 200);
+    assert.deepEqual(set.json.ids, ["folder:docker"], "ids are deduped in order");
+    assert.deepEqual((await get(sessionId)).ids, ["folder:docker"]);
+
+    assert.equal((await send(base, "/api/skills/session", { sessionId, ids: "folder:docker" })).status, 400);
+    assert.equal((await send(base, "/api/skills/session", { sessionId: "missing", ids: [] })).status, 404);
+    assert.equal((await fetch(`${base}/api/skills/session`)).status, 400);
+
+    const cleared = await send(base, "/api/skills/session", { sessionId, ids: null });
+    assert.deepEqual(cleared.json.ids, null, "null restores unrestricted");
+  });
+
   it("builds a diagnostics bundle with counts only, no secrets or paths", async () => {
     const connection = new FakeConnection();
     const { base } = await start(connection, { token: "secret" });

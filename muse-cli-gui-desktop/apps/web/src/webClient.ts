@@ -37,6 +37,7 @@ import {
   type ModelOverrideView,
   type ProvidersSnapshot,
   type DiagnosticsBundle,
+  type SessionSkillsView,
   type ReasoningEffort,
   type ResearchResult,
   type RouterKind,
@@ -402,6 +403,14 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async diagnosticsBundle(): Promise<DiagnosticsBundle> {
     return call<DiagnosticsBundle>("GET", "/api/diagnostics/bundle");
+  }
+
+  async getSessionSkills(sessionId: string): Promise<SessionSkillsView> {
+    return call<SessionSkillsView>("GET", `/api/skills/session?sessionId=${encodeURIComponent(sessionId)}`);
+  }
+
+  async setSessionSkills(sessionId: string, ids: string[] | null): Promise<SessionSkillsView> {
+    return call<SessionSkillsView>("POST", "/api/skills/session", { sessionId, ids });
   }
 
   async startLmStudio(input: { model?: string; id?: string } = {}): Promise<{ ok: boolean; detail: string; router?: RouterView }> {
