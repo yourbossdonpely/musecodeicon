@@ -581,8 +581,9 @@ export function parseModelList(value: unknown): ModelOption[] {
       continue;
     }
     const catalogDescription = typeof r["description"] === "string" ? r["description"] : null;
-    // Muse's catalog rows carry no description of their own, so a Spark row gets Meta's one-liner.
-    const description = catalogDescription ?? (/^muse-spark-/i.test(modelId) ? SPARK_NOTE : null);
+    // Muse's catalog rows carry no description of their own, so a Meta row gets its family note —
+    // by family pattern, not per-id, so next version's row is described the day the catalog lists it.
+    const description = catalogDescription ?? metaFamilyDescription(modelId);
     options.push({
       modelId,
       displayLabel: typeof r["displayLabel"] === "string" && r["displayLabel"] ? r["displayLabel"] : modelId,
@@ -614,6 +615,24 @@ const IMAGE_NOTE = "Generates and edits images from a text prompt.";
 export const META_CONTEXT_LIMIT = 1_048_576;
 
 /**
+ * The picker note for a Meta model family, matched by pattern so a version the catalog lists
+ * tomorrow is described today. This is the drift guard's other half: unknown families return
+ * null, and the guard test fails until they get a note here.
+ */
+export function metaFamilyDescription(modelId: string): string | null {
+  if (/^muse-wonder-full-/i.test(modelId)) return FULL_NOTE;
+  if (/^muse-wonder-/i.test(modelId)) return WONDER_NOTE;
+  if (/^muse-spark-1\.1(?:[.-]|$)/i.test(modelId)) return SPARK_11_NOTE;
+  if (/^muse-spark-/i.test(modelId)) return SPARK_NOTE;
+  if (/^muse-ember-1\.1(?:[.-]|$)/i.test(modelId)) return EMBER_11_NOTE;
+  if (/^muse-ember-/i.test(modelId)) return EMBER_NOTE;
+  if (/^sam-/i.test(modelId)) return SAM_NOTE;
+  if (/^muse-voice-transcribe-/i.test(modelId)) return VOICE_NOTE;
+  if (/^muse-image-/i.test(modelId)) return IMAGE_NOTE;
+  return null;
+}
+
+/**
  * The context window for a Meta chat model id, or null when the id takes no chat context
  * (SAM, Voice Transcribe and Image answer media, not tokens) or is not Meta's at all.
  */
@@ -630,7 +649,7 @@ export function knownContextLimit(modelId: string): number | null {
  * models. The last three answer media rather than chat, so they carry no context window. A catalog row with the
  * same id always wins, so these drop out on their own once Muse lists them.
  */
-const UNLISTED_MODELS: { modelId: string; description: string | null }[] = [
+export const UNLISTED_MODELS: { modelId: string; description: string | null }[] = [
   { modelId: "muse-wonder-1.0", description: WONDER_NOTE },
   { modelId: "muse-wonder-1.0-contributor", description: CONTRIBUTOR_NOTE },
   { modelId: "muse-wonder-full-1.0", description: FULL_NOTE },
