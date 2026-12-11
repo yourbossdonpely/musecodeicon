@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "musecodeicon"
-version = "4.2.1"
+version = "4.2.2"
 dependencies = [
  "base64 0.22.1",
  "image",

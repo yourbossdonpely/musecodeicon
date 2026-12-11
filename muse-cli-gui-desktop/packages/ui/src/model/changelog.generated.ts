@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "4.2.2",
+    "body": "### Fixed\n\n- **Reopening a thread you were just working on is instant again.** Thread snapshots used to freeze at the moment a thread loaded, so everything you did afterwards was missing on the next app start — reopening paid a full cold host load to converge. Streamed events now append to the snapshot as they happen (flushed on every turn completion), so the snapshot you reopen from is the thread you left, and its sync settles in milliseconds instead of minutes."
+  },
+  {
     "version": "4.2.1",
     "body": "### Fixed\n\n- **Threads open instantly again.** Measured on a real 4,000-event thread: the cached paint was ~170 ms, but the sync behind it could spend over 100 seconds spawning the project's Muse host before settling. Snapshots now carry their pending approvals and active turn, and a sync whose session log has not moved answers from the snapshot in milliseconds — no host spawn. The snapshot cache also keeps 128 threads (256 MB) instead of churning through 20, and loading a thread quietly snapshots its project's other recent threads while that host is warm.\n- **Long threads stop rendering everything at once.** Opening a thread now renders the newest 40 timeline entries; earlier messages chunk in with \"Show earlier messages\" (scroll position preserved), and the turn rail still jumps anywhere in the thread."
   },

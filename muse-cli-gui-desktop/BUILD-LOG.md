@@ -1704,6 +1704,26 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
+## v4.2.2 — snapshots stay current while you work
+
+- **Reported:** closing and reopening the app, then opening the thread just
+  worked on, still took forever — not a new-project problem.
+- **Cause:** transcript snapshots were written only at load time. On the real
+  database 9 of 12 snapshots were stale (Muse's log had moved minutes to
+  days past `saved_at`), so reopening painted a stale snapshot, then sync
+  found the log moved, spawned the host (~100 s on slow projects), mismatched
+  heads, and took a full reset reload.
+- **Fix:** streamed view events append to the session's snapshot as they
+  arrive (the server's `track()` chokepoint), flushing on turn completion,
+  at 200 buffered events, or after a 3 s debounce, and on server close.
+  Pending approvals/inputs are tracked into the snapshot alongside. A
+  snapshot therefore matches the log it was flushed from, and the quiet-sync
+  path from 4.2.1 engages on reopen. Snapshot-test covered: streamed
+  approval + turn completion land in the snapshot with head advanced.
+- **Version:** 4.2.2 in all six manifests and `package-lock.json`,
+  `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
+  links and roadmap moved on.
+
 ## v4.2.1 — instant thread opens
 
 - **Measured first** (copied DB + built server, real threads): cached resume
