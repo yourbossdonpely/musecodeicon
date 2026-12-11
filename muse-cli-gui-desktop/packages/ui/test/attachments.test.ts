@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { parseDraftFiles, snapshotFiles, type PendingFile } from "../src/components/composer/attachments.js";
+import { parseDraftFiles, snapshotFiles, toPreview, withDataPreview, type PendingFile } from "../src/components/composer/attachments.js";
 
 const file = (over: Partial<PendingFile> = {}): PendingFile => ({
   id: "f1",
@@ -33,5 +33,23 @@ describe("draft file snapshots", () => {
     assert.equal(parseDraftFiles(JSON.stringify([{ name: "x" }])), null);
     assert.equal(parseDraftFiles(JSON.stringify([{ name: "x", mediaType: "image/png", kind: "video", base64: "AA" }])), null);
     assert.deepEqual(parseDraftFiles("[]"), []);
+  });
+});
+
+describe("echo previews", () => {
+  it("carries image bytes as a data URL, not the tray's revocable blob URL", () => {
+    assert.deepEqual(toPreview(file()), {
+      name: "shot.png",
+      mediaType: "image/png",
+      kind: "image",
+      url: "data:image/png;base64,AAAB",
+    });
+    assert.equal(withDataPreview(file()).url, "data:image/png;base64,AAAB");
+  });
+
+  it("leaves non-image previews untouched", () => {
+    const other = file({ name: "notes.pdf", mediaType: "application/pdf", kind: "file", url: null });
+    assert.equal(toPreview(other).url, null);
+    assert.equal(withDataPreview(other).url, null);
   });
 });

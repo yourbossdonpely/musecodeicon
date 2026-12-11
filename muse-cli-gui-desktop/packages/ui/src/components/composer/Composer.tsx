@@ -12,7 +12,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { AttachButton, AttachmentTray, persistDraftFiles, readDraftFiles, readFiles, restoreFiles, revokePreviewUrls, toOutgoing, toPreview, type PendingFile } from "./attachments.js";
+import { AttachButton, AttachmentTray, persistDraftFiles, readDraftFiles, readFiles, restoreFiles, revokePreviewUrls, toOutgoing, toPreview, withDataPreview, type PendingFile } from "./attachments.js";
 import { applyMention, buildMentionContext, extractBarePaths, extractMentions, findMentionToken, splitMentionQuery, splitMentionRef } from "../../model/mentions.js";
 import { CostMeter } from "./CostPanel.js";
 import { resolveSteer } from "./keys.js";
@@ -627,6 +627,9 @@ export function Composer(props: ComposerProps) {
     setHistIndex(null);
     setSnippet(null);
     setFiles([]);
+    // The tray's blob previews die with the clear; the echo carries data URLs now, so nothing
+    // on screen depends on them. A failed send below hands the files back with fresh previews.
+    revokePreviewUrls(outgoing);
     // A new prompt takes the floor: anything being read aloud stops, and dictation stops
     // so utterances cannot land in the cleared draft.
     stopSpeech();
@@ -688,7 +691,7 @@ export function Composer(props: ComposerProps) {
     if (!sent) {
       consumedRef.current = null;
       setText(value);
-      setFiles(outgoing);
+      setFiles(outgoing.map(withDataPreview));
     }
   };
 

@@ -129,7 +129,15 @@ export function restoreFiles(attachments: readonly OutgoingAttachment[], preview
 }
 
 export function toPreview(file: PendingFile): EchoAttachment {
-  return { name: file.name, mediaType: file.mediaType, kind: file.kind, url: file.url };
+  // The echo must outlive the tray: once the tray clears on send its blob URLs are revoked, so an
+  // image echo carries its bytes as a data URL instead. The base64 is already in hand either way.
+  const url = file.kind === "image" && file.base64 ? `data:${file.mediaType};base64,${file.base64}` : file.url;
+  return { name: file.name, mediaType: file.mediaType, kind: file.kind, url };
+}
+
+/** A tray file whose preview URL is safe to show after the original blob URL was revoked. */
+export function withDataPreview(file: PendingFile): PendingFile {
+  return file.kind === "image" && file.base64 ? { ...file, url: `data:${file.mediaType};base64,${file.base64}` } : file;
 }
 
 /** A tray file as storable JSON: bytes inline, since blob URLs die with the page. */
@@ -357,6 +365,9 @@ function Lightbox(props: { name: string; url: string; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
+    // The page behind the dialog does not scroll while the image is up.
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     ref.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -372,6 +383,7 @@ function Lightbox(props: { name: string; url: string; onClose: () => void }) {
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus?.();
     };
   }, [props]);
