@@ -1717,6 +1717,24 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   `CONTRIBUTING.md`'s newest tag; changelog entry added; desktop and root
   README download links, feature list and roadmap moved on.
 
+### v4.2.0 shipped
+
+- **Tag `v4.2.0`**, run `48692520277`: guard, desktop-windows, desktop-linux,
+  desktop-macos, notes and checksums — all six green first try; the
+  main-branch Tests run (`48692514743`, unit + rust) green too.
+- **16 assets**: `MuseCodeIcon_4.2.0_universal.dmg`,
+  `MuseCodeIcon_4.2.0_universal-macos.zip`,
+  `MuseCodeIcon_universal.app.tar.gz` (+`.sig`), `MuseCodeIcon_4.2.0_x64-setup.exe`
+  (+`.sig`) and its portable zip, AppImage/deb/rpm (+`.sig`s) with the Linux
+  portable zip, plus `latest.json` and `SHA256SUMS`.
+- **Checked after publishing:** `latest.json` reports `version: 4.2.0` with all
+  ten platform keys, every URL under `/download/v4.2.0/` and every entry
+  signed; the downloaded `MuseCodeIcon_4.2.0_x64-setup.exe` hashes to
+  `a509e8a4…308ca7`, exactly what `SHA256SUMS` carries; the release body opens
+  with "What's new in 4.2.0" and the exact changelog entry.
+- **Local suites before tagging:** server 387 pass + 1 skip, UI 640/640,
+  web 76/76, daemon 66/66, Rust 20/20.
+
 ## Issues sweep behind v4.2.0 (11 Dec 2026)
 
 Worked the open queue one by one, in dependency order. Each item landed as its
