@@ -712,6 +712,19 @@ export class DemoClient implements MuseCodeIconClient {
   async routerStatus() {
     return { adapter: { listening: false, port: null, providerId: null }, lmStudio: { available: false, running: false, detail: "demo" }, activeId: null };
   }
+  async diagnosticsBundle() {
+    return {
+      generatedAt: Date.now(),
+      app: { version: "demo", platform: "web", arch: "web", node: "", persistent: false },
+      env: { runtime: "native", museFound: false, museSignedIn: null, wslAvailable: false, sshFound: false },
+      hosts: { managed: 0, starting: 0, lastErrorPresent: false, lastErrorLength: 0, protocolErrors: 0, forwardFailures: 0 },
+      store: { projects: 0, sessions: 0, transcriptCacheEntries: 0, transcriptCacheBytes: 0 },
+      data: { databaseBytes: 0, skillIndexBytes: 0 },
+      skills: { indexState: "idle", scanned: 0, total: 0, complete: false, indexedAgeMs: null },
+      routers: { configured: 0, enabled: 0, healthy: 0, active: false, kinds: [] },
+      tail: {},
+    };
+  }
   async startLmStudio() {
     return { ok: false, detail: "demo: LM Studio needs a real server" };
   }

@@ -916,6 +916,20 @@ export class MuseCodeIconStore {
     this.db.prepare(`DELETE FROM transcript_cache WHERE session_id = ?`).run(sessionId);
   }
 
+  /** How many sessions the store knows; diagnostics counts only, never titles or paths. */
+  countSessions(): number {
+    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM sessions`).get() as Row;
+    return Number(row["n"] ?? 0);
+  }
+
+  /** Transcript-cache footprint for diagnostics: entry count and stored bytes, nothing else. */
+  transcriptCacheStats(): { entries: number; bytes: number } {
+    const row = this.db.prepare(
+      `SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(events)), 0) AS bytes FROM transcript_cache`,
+    ).get() as Row;
+    return { entries: Number(row["n"] ?? 0), bytes: Number(row["bytes"] ?? 0) };
+  }
+
   /** Every scheduled agent run, oldest first. */
   listSchedules(): ScheduleRecord[] {
     const rows = this.db.prepare(`SELECT * FROM schedules ORDER BY created_at`).all() as Row[];

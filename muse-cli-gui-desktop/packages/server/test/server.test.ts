@@ -412,6 +412,23 @@ describe("MuseCodeIconServer", () => {
     }
   });
 
+  it("builds a diagnostics bundle with counts only, no secrets or paths", async () => {
+    const connection = new FakeConnection();
+    const { base } = await start(connection, { token: "secret" });
+    const res = await fetch(`${base}/api/diagnostics/bundle?token=secret`);
+    assert.equal(res.status, 200);
+    const bundle = (await res.json()) as any;
+    assert.equal(typeof bundle.app.version, "string");
+    assert.equal(typeof bundle.store.projects, "number");
+    assert.equal(typeof bundle.store.sessions, "number");
+    assert.equal(typeof bundle.skills.complete, "boolean");
+    assert.equal(bundle.routers.active, false);
+    const serialized = JSON.stringify(bundle);
+    assert.ok(!serialized.includes("secret"), "the configured token never reaches the bundle");
+    assert.ok(!("musePath" in bundle.env), "the Muse path stays out");
+    assert.ok(!("cacheFile" in bundle.skills), "the index cache path stays out");
+  });
+
   it("limits who may frame the UI with a frame-ancestors policy", async () => {
     const dir = await mkdtemp(join(tmpdir(), "musecodeicon-static-"));
     await writeFile(join(dir, "index.html"), "<!doctype html><title>h</title>");

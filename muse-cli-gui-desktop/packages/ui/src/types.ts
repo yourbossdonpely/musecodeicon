@@ -845,6 +845,26 @@ export interface RouterStatus {
   activeId: string | null;
 }
 
+/** `/api/diagnostics/bundle`: counts and states only — safe to paste into a bug report. */
+export interface DiagnosticsBundle {
+  generatedAt: number;
+  app: { version: string; platform: string; arch: string; node: string; persistent: boolean };
+  env: { runtime: string; museFound: boolean; museSignedIn: boolean | null; wslAvailable: boolean; sshFound: boolean };
+  hosts: {
+    managed: number;
+    starting: number;
+    lastErrorPresent: boolean;
+    lastErrorLength: number;
+    protocolErrors: number;
+    forwardFailures: number;
+  };
+  store: { projects: number; sessions: number; transcriptCacheEntries: number; transcriptCacheBytes: number };
+  data: { databaseBytes: number; skillIndexBytes: number };
+  skills: { indexState: string; scanned: number; total: number; complete: boolean; indexedAgeMs: number | null };
+  routers: { configured: number; enabled: number; healthy: number; active: boolean; kinds: string[] };
+  tail: unknown;
+}
+
 export type MuseCodeIconEvent =
   | { type: "hello"; version: string }
   | { type: "msp"; sessionId: string; method: string; params: Record<string, unknown>; at: number }

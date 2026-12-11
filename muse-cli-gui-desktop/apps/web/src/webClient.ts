@@ -36,6 +36,7 @@ import {
   type ProjectView,
   type ModelOverrideView,
   type ProvidersSnapshot,
+  type DiagnosticsBundle,
   type ReasoningEffort,
   type ResearchResult,
   type RouterKind,
@@ -397,6 +398,10 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async routerStatus(): Promise<RouterStatus> {
     return parseRouterStatus(await call<unknown>("GET", "/api/router/status"));
+  }
+
+  async diagnosticsBundle(): Promise<DiagnosticsBundle> {
+    return call<DiagnosticsBundle>("GET", "/api/diagnostics/bundle");
   }
 
   async startLmStudio(input: { model?: string; id?: string } = {}): Promise<{ ok: boolean; detail: string; router?: RouterView }> {

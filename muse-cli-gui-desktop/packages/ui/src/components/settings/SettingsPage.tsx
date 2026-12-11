@@ -1077,6 +1077,7 @@ export function SettingsPage() {
           ) : null}
           <Fact label="Muse" value={env?.musePath ?? (env?.museFound ? "Found" : "Not found")} />
           <Fact label="Sessions" value={env?.persistent ? "Kept on disk" : "In memory only"} />
+          <DiagnosticsBundleRow controller={controller} />
         </Section>
       </div>
       </div>
@@ -1160,6 +1161,62 @@ export function SettingsPage() {
  * permanent default. Adding, removing or disabling one re-reads the router
  * list, and the picker follows that list, so no restart is needed.
  */
+/**
+ * The diagnostics bundle: versions, counts and states from the server, built so no path,
+ * key or prompt content can be in it. Copy for pasting into an issue, or download the JSON.
+ */
+function DiagnosticsBundleRow(props: { controller: MuseCodeIconController }) {
+  const [note, setNote] = useState<string | null>(null);
+  const text = async (): Promise<string | null> => {
+    const bundle = await props.controller.diagnosticsBundle();
+    return bundle ? JSON.stringify(bundle, null, 2) : null;
+  };
+  return (
+    <Row
+      label="Diagnostics bundle"
+      description={note ?? "Versions, counts and states — no paths, keys or prompt content. Made for pasting into a bug report."}
+    >
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            void text().then(async (value) => {
+              if (!value) return;
+              try {
+                await navigator.clipboard.writeText(value);
+                setNote("Copied. It holds counts and states only.");
+              } catch {
+                setNote("Copy did not work here — use Download instead.");
+              }
+            });
+          }}
+        >
+          Copy bundle
+        </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            void text().then((value) => {
+              if (!value) return;
+              const url = URL.createObjectURL(new Blob([value], { type: "application/json" }));
+              const anchor = document.createElement("a");
+              anchor.href = url;
+              anchor.download = "musecodeicon-diagnostics.json";
+              anchor.click();
+              URL.revokeObjectURL(url);
+              setNote("Downloaded musecodeicon-diagnostics.json.");
+            });
+          }}
+        >
+          Download .json
+        </Button>
+      </div>
+    </Row>
+  );
+}
+
 function ProviderSettings(props: { controller: MuseCodeIconController }) {
   const providers = useApp((s) => s.providers);
   const { controller } = props;

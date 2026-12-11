@@ -11,6 +11,7 @@ import type {
   OutputRange,
   PolishMode,
   ProvidersSnapshot,
+  DiagnosticsBundle,
   ModelOverrideView,
   RouterKind,
   RouterStatus,
@@ -711,6 +712,16 @@ export class MuseCodeIconController {
       return await this.client.routerStatus();
     } catch (error) {
       this.toast("error", "Could not read router health", errorMessage(error));
+      return null;
+    }
+  }
+
+  /** The sanitized diagnostics bundle for Settings → Environment (counts/states only). */
+  async diagnosticsBundle(): Promise<DiagnosticsBundle | null> {
+    try {
+      return await this.client.diagnosticsBundle();
+    } catch (error) {
+      this.toast("error", "Could not build the diagnostics bundle", errorMessage(error));
       return null;
     }
   }

@@ -225,6 +225,19 @@ class FakeClient implements MuseCodeIconClient {
   async routerStatus() {
     return { adapter: { listening: false, port: null, providerId: null }, lmStudio: { available: false, running: false, detail: "" }, activeId: null };
   }
+  async diagnosticsBundle() {
+    return {
+      generatedAt: 0,
+      app: { version: "test", platform: "test", arch: "test", node: "", persistent: false },
+      env: { runtime: "native", museFound: true, museSignedIn: true, wslAvailable: false, sshFound: false },
+      hosts: { managed: 0, starting: 0, lastErrorPresent: false, lastErrorLength: 0, protocolErrors: 0, forwardFailures: 0 },
+      store: { projects: 0, sessions: 0, transcriptCacheEntries: 0, transcriptCacheBytes: 0 },
+      data: { databaseBytes: 0, skillIndexBytes: 0 },
+      skills: { indexState: "ready", scanned: 0, total: 0, complete: true, indexedAgeMs: 0 },
+      routers: { configured: 0, enabled: 0, healthy: 0, active: false, kinds: [] },
+      tail: {},
+    };
+  }
   async startLmStudio() {
     return { ok: false, detail: "not installed" };
   }

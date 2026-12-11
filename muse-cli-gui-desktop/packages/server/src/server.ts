@@ -812,6 +812,42 @@ interface EnvView {
   persistent: boolean;
 }
 
+/**
+ * One sanitized diagnostics bundle a user can paste into a bug report. Counts, booleans,
+ * versions and enum states only — built so no path, router name, key, prompt or thread
+ * content can appear in it, rather than scrubbed after the fact.
+ */
+export interface DiagnosticsBundle {
+  generatedAt: number;
+  app: { version: string; platform: string; arch: string; node: string; persistent: boolean };
+  env: {
+    runtime: string;
+    museFound: boolean;
+    museSignedIn: boolean | null;
+    wslAvailable: boolean;
+    sshFound: boolean;
+  };
+  hosts: {
+    managed: number;
+    starting: number;
+    lastErrorPresent: boolean;
+    lastErrorLength: number;
+    protocolErrors: number;
+    forwardFailures: number;
+  };
+  store: { projects: number; sessions: number; transcriptCacheEntries: number; transcriptCacheBytes: number };
+  data: { databaseBytes: number; skillIndexBytes: number };
+  skills: {
+    indexState: string;
+    scanned: number;
+    total: number;
+    complete: boolean;
+    indexedAgeMs: number | null;
+  };
+  routers: { configured: number; enabled: number; healthy: number; active: boolean; kinds: string[] };
+  tail: unknown;
+}
+
 export interface SkillView {
   id: string;
   name: string;
@@ -1550,6 +1586,10 @@ export class MuseCodeIconServer {
     }
     if (method === "GET" && path === "/api/env") {
       this.json(res, 200, await this.environment(url.searchParams.get("refresh") === "1"));
+      return true;
+    }
+    if (method === "GET" && path === "/api/diagnostics/bundle") {
+      this.json(res, 200, await this.diagnosticsBundle());
       return true;
     }
     if (method === "POST" && path === "/api/env/install") {
@@ -2871,6 +2911,67 @@ export class MuseCodeIconServer {
     };
     this.envCache = { at: Date.now(), value };
     return value;
+  }
+
+  /** The paste-able diagnostics bundle: see DiagnosticsBundle for the no-secrets contract. */
+  private async diagnosticsBundle(): Promise<DiagnosticsBundle> {
+    const env = await this.environment(false);
+    const persistent = this.options.dataDir !== ":memory:";
+    const fileSize = async (name: string): Promise<number> =>
+      persistent ? stat(join(this.options.dataDir, name)).then((info) => info.size).catch(() => 0) : 0;
+    const index = this.skillIndexer().status();
+    const providers = await this.providers.view();
+    const transcript = this.store.transcriptCacheStats();
+    return {
+      generatedAt: Date.now(),
+      app: {
+        version: MUSECODEICON_VERSION,
+        platform: this.options.platform,
+        arch: process.arch,
+        node: process.versions.node ?? "",
+        persistent,
+      },
+      env: {
+        runtime: env.runtime,
+        museFound: env.museFound,
+        museSignedIn: env.museSignedIn,
+        wslAvailable: env.wslAvailable,
+        sshFound: env.sshFound,
+      },
+      hosts: {
+        managed: this.hosts.size,
+        starting: this.starting.size,
+        lastErrorPresent: this.lastHostError !== null,
+        lastErrorLength: this.lastHostError?.length ?? 0,
+        protocolErrors: this.protocolErrors,
+        forwardFailures: this.forwardFailures,
+      },
+      store: {
+        projects: this.store.listProjects({ includeHidden: true }).length,
+        sessions: this.store.countSessions(),
+        transcriptCacheEntries: transcript.entries,
+        transcriptCacheBytes: transcript.bytes,
+      },
+      data: {
+        databaseBytes: await fileSize("musecodeicon.db"),
+        skillIndexBytes: await fileSize("skill-index.json"),
+      },
+      skills: {
+        indexState: index.state,
+        scanned: index.scanned,
+        total: index.total,
+        complete: index.complete,
+        indexedAgeMs: index.indexedAt === null ? null : Math.max(0, Date.now() - index.indexedAt),
+      },
+      routers: {
+        configured: providers.routers.filter((router) => router.configured).length,
+        enabled: providers.routers.filter((router) => router.enabled).length,
+        healthy: providers.routers.filter((router) => router.healthy).length,
+        active: providers.activeId !== null,
+        kinds: [...new Set(providers.routers.map((router) => router.kind))],
+      },
+      tail: this.tail.stats(),
+    };
   }
 
   private serveEvents(res: ServerResponse): void {

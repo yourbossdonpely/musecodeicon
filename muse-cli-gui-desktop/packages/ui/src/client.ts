@@ -40,6 +40,7 @@ import type {
   PickerColumn,
   PickerModel,
   ProvidersSnapshot,
+  DiagnosticsBundle,
   ResearchResult,
   RouterKind,
   RouterStatus,
@@ -161,6 +162,8 @@ export interface MuseCodeIconClient {
   switchVariant(variant: { routerId: string; modelId: string; variantId: string } | null): Promise<ProvidersSnapshot>;
   /** Adapter and LM Studio health. */
   routerStatus(): Promise<RouterStatus>;
+  /** The sanitized diagnostics bundle Settings hands to a bug report (counts/states only). */
+  diagnosticsBundle(): Promise<DiagnosticsBundle>;
   /** Cold-starts LM Studio (and loads a model when one is named). */
   startLmStudio(input?: { model?: string; id?: string }): Promise<{ ok: boolean; detail: string; router?: RouterView }>;
   getTitleSettings(): Promise<TitleSettings>;
