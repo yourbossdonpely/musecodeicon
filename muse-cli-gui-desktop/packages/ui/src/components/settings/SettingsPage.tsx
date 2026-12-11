@@ -8,7 +8,7 @@ import type { VoiceLike } from "../../model/speech.js";
 import { modelDisplayName, modelHint } from "../../model/format.js";
 import type { MuseCodeIconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus } from "../../types.js";
+import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus, TranscriptCacheView } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
@@ -1079,6 +1079,7 @@ export function SettingsPage() {
           <Fact label="Sessions" value={env?.persistent ? "Kept on disk" : "In memory only"} />
           <Fact label="Web research" value={env?.tinyfishKeyed ? "TinyFish keyed (API key in environment)" : "TinyFish keyless"} />
           <DiagnosticsBundleRow controller={controller} />
+          <ThreadCacheRow controller={controller} />
         </Section>
       </div>
       </div>
@@ -1166,6 +1167,43 @@ export function SettingsPage() {
  * The diagnostics bundle: versions, counts and states from the server, built so no path,
  * key or prompt content can be in it. Copy for pasting into an issue, or download the JSON.
  */
+function ThreadCacheRow(props: { controller: MuseCodeIconController }) {
+  const [stats, setStats] = useState<TranscriptCacheView | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    void props.controller.transcriptCache().then(setStats);
+  }, [props.controller]);
+  const formatBytes = (bytes: number): string =>
+    bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return (
+    <Row
+      label="Thread cache"
+      description={
+        note ??
+        (stats
+          ? `${stats.entries} snapshot${stats.entries === 1 ? "" : "s"} · ${formatBytes(stats.bytes)} stored (keeps at most ${stats.limitEntries} · ${formatBytes(stats.maxBytes)}). Threads rebuild on next open.`
+          : "How much instant-open snapshot storage threads are using.")
+      }
+    >
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={!stats || stats.entries === 0}
+        onClick={() => {
+          void props.controller.clearTranscriptCache().then((view) => {
+            if (view) {
+              setStats(view);
+              setNote("Cleared. Projects, threads and settings are untouched.");
+            }
+          });
+        }}
+      >
+        Clear cache
+      </Button>
+    </Row>
+  );
+}
+
 function DiagnosticsBundleRow(props: { controller: MuseCodeIconController }) {
   const [note, setNote] = useState<string | null>(null);
   const text = async (): Promise<string | null> => {

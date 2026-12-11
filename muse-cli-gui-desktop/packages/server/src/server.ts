@@ -10,6 +10,8 @@ import { ProvidersService, ProviderError, type UpsertRouterInput } from "./provi
 import {
   MuseCodeIconMspHost,
   MuseCodeIconStore,
+  TRANSCRIPT_CACHE_LIMIT,
+  TRANSCRIPT_CACHE_MAX_BYTES,
   SessionManager,
   isApprovalMode,
   isGoalAction,
@@ -1608,6 +1610,15 @@ export class MuseCodeIconServer {
       this.json(res, 200, await this.diagnosticsBundle());
       return true;
     }
+    if (method === "GET" && path === "/api/transcript-cache") {
+      this.json(res, 200, this.transcriptCacheView());
+      return true;
+    }
+    if (method === "POST" && path === "/api/transcript-cache/clear") {
+      this.store.clearTranscriptCaches();
+      this.json(res, 200, this.transcriptCacheView());
+      return true;
+    }
     if (method === "POST" && path === "/api/env/install") {
       // No Muse to redistribute: this runs Meta's own installer, the exact commands the setup
       // screen shows, so first run needs one click instead of a terminal detour.
@@ -2971,6 +2982,11 @@ export class MuseCodeIconServer {
   }
 
   /** The paste-able diagnostics bundle: see DiagnosticsBundle for the no-secrets contract. */
+  private transcriptCacheView(): { entries: number; bytes: number; limitEntries: number; maxBytes: number } {
+    const stats = this.store.transcriptCacheStats();
+    return { ...stats, limitEntries: TRANSCRIPT_CACHE_LIMIT, maxBytes: TRANSCRIPT_CACHE_MAX_BYTES };
+  }
+
   private async diagnosticsBundle(): Promise<DiagnosticsBundle> {
     const env = await this.environment(false);
     const persistent = this.options.dataDir !== ":memory:";

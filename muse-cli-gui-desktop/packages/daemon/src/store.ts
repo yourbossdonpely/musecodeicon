@@ -299,8 +299,10 @@ const MIGRATIONS: { table: string; column: string; ddl: string }[] = [
 
 type Row = Record<string, string | number | null>;
 
-/** Snapshots kept per thread; the LRU trim in writeTranscriptCache enforces the cap. */
+/** Snapshots kept per thread; the trim in writeTranscriptCache enforces both caps. */
 export const TRANSCRIPT_CACHE_LIMIT = 20;
+/** Total stored snapshot bytes kept across every thread; the newest snapshot always survives. */
+export const TRANSCRIPT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 
 /** A thread's transcript snapshot: the events as saved, and the cursor to page forward from. */
 export interface CachedTranscript {
@@ -898,7 +900,7 @@ export class MuseCodeIconStore {
     };
   }
 
-  /** Saves a snapshot, trimming the stalest rows past the cap. */
+  /** Saves a snapshot, trimming the stalest rows past the count and byte caps. */
   writeTranscriptCache(sessionId: string, eventsJson: string, headCursor: string | null, truncated: boolean): void {
     this.db
       .prepare(
@@ -907,12 +909,18 @@ export class MuseCodeIconStore {
          truncated = excluded.truncated, saved_at = excluded.saved_at`,
       )
       .run(sessionId, eventsJson, headCursor, truncated ? 1 : 0, nowIso());
-    this.db
-      .prepare(
-        `DELETE FROM transcript_cache WHERE session_id NOT IN
-         (SELECT session_id FROM transcript_cache ORDER BY saved_at DESC, rowid DESC LIMIT ?)`,
-      )
-      .run(TRANSCRIPT_CACHE_LIMIT);
+    // Newest first: keep while under both caps (the just-saved snapshot always survives).
+    const rows = this.db
+      .prepare(`SELECT session_id, LENGTH(events) AS bytes FROM transcript_cache ORDER BY saved_at DESC, rowid DESC`)
+      .all() as Row[];
+    let keptBytes = 0;
+    const drop = this.db.prepare(`DELETE FROM transcript_cache WHERE session_id = ?`);
+    rows.forEach((row, index) => {
+      keptBytes += Number(row["bytes"] ?? 0);
+      if (index > 0 && (index >= TRANSCRIPT_CACHE_LIMIT || keptBytes > TRANSCRIPT_CACHE_MAX_BYTES)) {
+        drop.run(String(row["session_id"]));
+      }
+    });
   }
 
   /** Drops a snapshot: history rewrites make it a lie, so the next open loads fresh. */
@@ -932,6 +940,12 @@ export class MuseCodeIconStore {
       `SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(events)), 0) AS bytes FROM transcript_cache`,
     ).get() as Row;
     return { entries: Number(row["n"] ?? 0), bytes: Number(row["bytes"] ?? 0) };
+  }
+
+  /** Drops every snapshot; the next thread open loads fresh and re-snapshots. Returns the count dropped. */
+  clearTranscriptCaches(): number {
+    const result = this.db.prepare(`DELETE FROM transcript_cache`).run();
+    return Number(result.changes);
   }
 
   /** The skill allowlist for one session: ids, or null when the session allows every skill. */

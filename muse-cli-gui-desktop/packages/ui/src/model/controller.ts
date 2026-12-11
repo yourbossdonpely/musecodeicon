@@ -12,6 +12,7 @@ import type {
   PolishMode,
   ProvidersSnapshot,
   DiagnosticsBundle,
+  TranscriptCacheView,
   ModelOverrideView,
   RouterKind,
   RouterStatus,
@@ -757,6 +758,27 @@ export class MuseCodeIconController {
       this.update((s) => ({ ...s, sessionSkills: { ...s.sessionSkills, [sessionId]: previous } }));
       this.lastSkillList.delete(sessionId);
       this.toast("error", "Could not save this session's skills", errorMessage(error));
+    }
+  }
+
+  /** The instant-open transcript cache's footprint for Settings; failures read as unknown. */
+  async transcriptCache(): Promise<TranscriptCacheView | null> {
+    try {
+      return await this.client.getTranscriptCache();
+    } catch {
+      return null;
+    }
+  }
+
+  /** Clears every transcript snapshot; threads rebuild theirs on next open. */
+  async clearTranscriptCache(): Promise<TranscriptCacheView | null> {
+    try {
+      const view = await this.client.clearTranscriptCache();
+      this.toast("success", "Thread cache cleared", "Threads rebuild their snapshot the next time they open.");
+      return view;
+    } catch (error) {
+      this.toast("error", "Could not clear the thread cache", errorMessage(error));
+      return null;
     }
   }
 

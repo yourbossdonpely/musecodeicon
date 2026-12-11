@@ -434,6 +434,18 @@ describe("MuseCodeIconServer", () => {
     assert.deepEqual(cleared.json.ids, null, "null restores unrestricted");
   });
 
+  it("reports and clears the transcript cache footprint", async () => {
+    const connection = new FakeConnection();
+    const { base } = await start(connection);
+    const stats = await get(base, "/api/transcript-cache");
+    assert.equal(typeof stats.entries, "number");
+    assert.equal(typeof stats.bytes, "number");
+    assert.ok(stats.limitEntries > 0 && stats.maxBytes > 0, "both caps ride along");
+    const cleared = await send(base, "/api/transcript-cache/clear", {});
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.json.entries, 0);
+  });
+
   it("builds a diagnostics bundle with counts only, no secrets or paths", async () => {
     const connection = new FakeConnection();
     const { base } = await start(connection, { token: "secret" });

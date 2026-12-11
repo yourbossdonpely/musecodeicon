@@ -42,6 +42,7 @@ import type {
   ProvidersSnapshot,
   DiagnosticsBundle,
   SessionSkillsView,
+  TranscriptCacheView,
   ResearchResult,
   RouterKind,
   RouterStatus,
@@ -174,6 +175,9 @@ export interface MuseCodeIconClient {
   /** One session's skill allowlist; null ids = every skill may apply in that session. */
   getSessionSkills(sessionId: string): Promise<SessionSkillsView>;
   setSessionSkills(sessionId: string, ids: string[] | null): Promise<SessionSkillsView>;
+  /** Instant-open transcript cache footprint, and clearing it. */
+  getTranscriptCache(): Promise<TranscriptCacheView>;
+  clearTranscriptCache(): Promise<TranscriptCacheView>;
   /** Every aonia profile MuseCodeIcon can run, with its non-secret identity. */
   listAccounts(): Promise<import("./types.js").AccountView[]>;
   /** Makes a profile; `seedFromDefault` copies settings.json and trust.json from the default login. */

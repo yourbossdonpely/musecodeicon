@@ -38,6 +38,21 @@ describe("MuseCodeIconStore", () => {
     assert.equal(store.setSessionSkillSelection("missing", []), false, "unknown sessions refuse");
   });
 
+  it("counts and clears transcript cache snapshots, trimming past the caps", () => {
+    const store = new MuseCodeIconStore();
+    after(() => store.close());
+    const project = store.upsertProject("/work/p");
+    for (let i = 0; i < 22; i += 1) {
+      store.recordSession({ id: `s${i}`, projectId: project.id });
+      store.writeTranscriptCache(`s${i}`, `["${"x".repeat(100)}"]`, null, false);
+    }
+    assert.equal(store.transcriptCacheStats().entries, 20, "the count cap trims the stalest snapshots");
+    assert.ok(store.transcriptCacheStats().bytes > 0);
+    assert.equal(store.clearTranscriptCaches(), 20);
+    assert.deepEqual(store.transcriptCacheStats(), { entries: 0, bytes: 0 });
+    assert.equal(store.readTranscriptCache("s21"), null, "cleared snapshots stay cleared");
+  });
+
   it("keeps the commands MuseCodeIcon ran for a thread", () => {
     const store = new MuseCodeIconStore();
     after(() => store.close());

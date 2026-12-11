@@ -891,6 +891,14 @@ export interface SessionSkillsView {
   ids: string[] | null;
 }
 
+/** The instant-open transcript cache's footprint and caps, for Settings → Environment. */
+export interface TranscriptCacheView {
+  entries: number;
+  bytes: number;
+  limitEntries: number;
+  maxBytes: number;
+}
+
 export type MuseCodeIconEvent =
   | { type: "hello"; version: string }
   | { type: "msp"; sessionId: string; method: string; params: Record<string, unknown>; at: number }

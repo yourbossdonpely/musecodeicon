@@ -38,6 +38,7 @@ import {
   type ProvidersSnapshot,
   type DiagnosticsBundle,
   type SessionSkillsView,
+  type TranscriptCacheView,
   type ReasoningEffort,
   type ResearchResult,
   type RouterKind,
@@ -411,6 +412,14 @@ export class WebMuseCodeIconClient implements MuseCodeIconClient {
 
   async setSessionSkills(sessionId: string, ids: string[] | null): Promise<SessionSkillsView> {
     return call<SessionSkillsView>("POST", "/api/skills/session", { sessionId, ids });
+  }
+
+  async getTranscriptCache(): Promise<TranscriptCacheView> {
+    return call<TranscriptCacheView>("GET", "/api/transcript-cache");
+  }
+
+  async clearTranscriptCache(): Promise<TranscriptCacheView> {
+    return call<TranscriptCacheView>("POST", "/api/transcript-cache/clear", {});
   }
 
   async startLmStudio(input: { model?: string; id?: string } = {}): Promise<{ ok: boolean; detail: string; router?: RouterView }> {
