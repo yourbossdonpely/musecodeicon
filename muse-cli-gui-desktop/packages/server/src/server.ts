@@ -1261,6 +1261,10 @@ export class MuseCodeIconServer {
       clearInterval(this.scheduleTimer);
       this.scheduleTimer = null;
     }
+    // Snapshots catch up with everything streamed so far before the store closes.
+    for (const sessionId of [...this.snapshotBuffers.keys()]) {
+      this.flushSnapshotBuffer(sessionId);
+    }
     this.tail.stop();
     this.titleQueue.length = 0;
     // Logins still in flight would otherwise outlive the server that started them.
@@ -1616,6 +1620,14 @@ export class MuseCodeIconServer {
     }
     if (method === "POST" && path === "/api/transcript-cache/clear") {
       this.store.clearTranscriptCaches();
+      this.snapshotted.clear();
+      this.snapshotPending.clear();
+      for (const buffer of this.snapshotBuffers.values()) {
+        if (buffer.timer) {
+          clearTimeout(buffer.timer);
+        }
+      }
+      this.snapshotBuffers.clear();
       this.json(res, 200, this.transcriptCacheView());
       return true;
     }
@@ -4448,6 +4460,115 @@ export class MuseCodeIconServer {
   /** Whether a project's snapshot warming pass is already queued or running. */
   private cacheWarming = new Set<number>();
 
+  /** Sessions with a disk snapshot this run; streamed events for these append to it. */
+  private snapshotted = new Set<string>();
+  private snapshotBuffers = new Map<
+    string,
+    { events: { method: string; params: Record<string, unknown> }[]; timer: ReturnType<typeof setTimeout> | null }
+  >();
+  private snapshotPending = new Map<
+    string,
+    { approvals: Map<string, Record<string, unknown>>; userInputs: Map<string, Record<string, unknown>> }
+  >();
+
+  private seedSnapshotPending(
+    sessionId: string,
+    approvals: readonly Record<string, unknown>[],
+    userInputs: readonly Record<string, unknown>[],
+  ): void {
+    const pending = {
+      approvals: new Map(approvals.flatMap((a) => (typeof a["approvalId"] === "string" ? [[a["approvalId"], a] as const] : []))),
+      userInputs: new Map(userInputs.flatMap((u) => (typeof u["userInputId"] === "string" ? [[u["userInputId"], u] as const] : []))),
+    };
+    this.snapshotPending.set(sessionId, pending);
+  }
+
+  /**
+   * Buffers one streamed view event for its session's snapshot. Snapshots are written at load
+   * time, so without this a thread worked on for hours reopens from the stale load-time copy
+   * and pays a full host reload to converge. Flushes on turn completion (the moment a user
+   * might close the app), at 200 buffered events, or after a 3 s debounce — whichever first.
+   */
+  private noteSnapshotEvent(sessionId: string, method: string, params: Record<string, unknown>): void {
+    if (!this.snapshotted.has(sessionId) || method === "view/gap") {
+      return;
+    }
+    let pending = this.snapshotPending.get(sessionId);
+    if (!pending) {
+      pending = { approvals: new Map(), userInputs: new Map() };
+      this.snapshotPending.set(sessionId, pending);
+    }
+    if (method === "approval/requested") {
+      const id = str(params["approvalId"]);
+      if (id) pending.approvals.set(id, params);
+    } else if (method === "approval/resolved") {
+      const id = str(params["approvalId"]);
+      if (id) pending.approvals.delete(id);
+    } else if (method === "userInput/requested") {
+      const id = str(params["userInputId"]);
+      if (id) pending.userInputs.set(id, params);
+    } else if (method === "userInput/settled") {
+      const id = str(params["userInputId"]);
+      if (id) pending.userInputs.delete(id);
+    }
+    let buffer = this.snapshotBuffers.get(sessionId);
+    if (!buffer) {
+      buffer = { events: [], timer: null };
+      this.snapshotBuffers.set(sessionId, buffer);
+    }
+    buffer.events.push({ method, params });
+    if (method === "turn/completed" || buffer.events.length >= 200) {
+      this.flushSnapshotBuffer(sessionId);
+    } else if (!buffer.timer) {
+      buffer.timer = setTimeout(() => this.flushSnapshotBuffer(sessionId), 3000);
+      buffer.timer.unref?.();
+    }
+  }
+
+  /** Appends a session's buffered streamed events to its snapshot, pending state included. */
+  private flushSnapshotBuffer(sessionId: string): void {
+    const buffer = this.snapshotBuffers.get(sessionId);
+    if (!buffer) {
+      return;
+    }
+    this.snapshotBuffers.delete(sessionId);
+    if (buffer.timer) {
+      clearTimeout(buffer.timer);
+    }
+    if (buffer.events.length === 0) {
+      return;
+    }
+    try {
+      const row = this.store.readTranscriptCache(sessionId);
+      if (!row) {
+        return;
+      }
+      const parsed = JSON.parse(row.eventsJson) as unknown;
+      if (!Array.isArray(parsed)) {
+        return;
+      }
+      const merged = [...parsed, ...buffer.events];
+      const MAX_SNAPSHOT_EVENTS = 12_000;
+      const trimmed = merged.length > MAX_SNAPSHOT_EVENTS ? merged.slice(merged.length - MAX_SNAPSHOT_EVENTS) : merged;
+      const pending = this.snapshotPending.get(sessionId);
+      const live = this.liveFor(sessionId);
+      const pendingJson = JSON.stringify({
+        approvals: pending ? [...pending.approvals.values()].map((a) => stripSource(a)) : [],
+        userInputs: pending ? [...pending.userInputs.values()].map((u) => stripSource(u)) : [],
+        activeTurnId: live.activeTurnId,
+      });
+      this.store.writeTranscriptCache(
+        sessionId,
+        JSON.stringify(trimmed),
+        newestCursor(trimmed as { params: Record<string, unknown> }[]) ?? row.headCursor,
+        row.truncated || trimmed.length !== merged.length,
+        pendingJson,
+      );
+    } catch {
+      /* appending is best-effort; the next fresh load rewrites the snapshot wholesale */
+    }
+  }
+
   /**
    * After a fresh load, quietly snapshot this project's other recent threads while its host is
    * already warm — paging through a running host is cheap, and the next open of each is then a
@@ -4510,6 +4631,10 @@ export class MuseCodeIconServer {
     // the snapshot was saved has nowhere to page from.
     this.tail.anchor(sessionId, row.headCursor);
     const storedPending = this.parseStoredPending(row.pendingJson);
+    this.snapshotted.add(sessionId);
+    if (storedPending) {
+      this.seedSnapshotPending(sessionId, storedPending.approvals, storedPending.userInputs);
+    }
     return {
       session: this.summary(found.session, found.cwd),
       msp: null,
@@ -4682,6 +4807,8 @@ export class MuseCodeIconServer {
           truncated,
           JSON.stringify({ approvals, userInputs, activeTurnId: live.activeTurnId }),
         );
+        this.snapshotted.add(sessionId);
+        this.seedSnapshotPending(sessionId, approvals, userInputs);
       } catch {
         // A cache write never fails a load.
       }
@@ -5629,6 +5756,8 @@ export class MuseCodeIconServer {
       default:
         break;
     }
+    // After live state settles: a turn-completed flush must see the cleared active turn.
+    this.noteSnapshotEvent(sessionId, method, params);
     if (changed) {
       this.emitStatus(sessionId);
     }

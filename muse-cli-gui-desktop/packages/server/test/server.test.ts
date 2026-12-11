@@ -4012,6 +4012,24 @@ describe("transcript cache", () => {
     assert.equal(t.connection.calls.length, callsBefore, "quiet sync touched no host");
   });
 
+  it("keeps the snapshot current as events stream in", async () => {
+    const t = await loaded();
+    const full = await send(t.base, "/api/sessions/s1/resume", {});
+    assert.equal(full.json.events.length, 1);
+    t.session.event("approval/requested", { approvalId: "a9", toolCallId: "tc1" });
+    t.connection.notify("approval/requested", { sessionId: "s1", viewCursor: "v:s1:2", approvalId: "a9", toolCallId: "tc1" });
+    t.session.event("turn/completed", { turnId: "t1", terminal: "completed" });
+    t.connection.notify("turn/completed", { sessionId: "s1", viewCursor: "v:s1:3", turnId: "t1", terminal: "completed" });
+    await waitFor(async () => {
+      const snap = await send(t.base, "/api/sessions/s1/resume", {});
+      return snap.json.cached === true && snap.json.events.length === 3;
+    }, "snapshot appended the streamed events");
+    const snap = await send(t.base, "/api/sessions/s1/resume", {});
+    assert.equal(snap.json.pending.approvals.length, 1, "the streamed approval rides in the snapshot");
+    assert.equal(snap.json.pending.approvals[0].approvalId, "a9");
+    assert.equal(snap.json.headCursor, "v:s1:3", "the snapshot head advanced with the stream");
+  });
+
   it("syncs cheap when nothing moved, and resets with a full load when it did", async () => {
     const t = await loaded();
     await send(t.base, "/api/sessions/s1/resume", {});
