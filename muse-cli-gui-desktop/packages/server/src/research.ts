@@ -122,7 +122,7 @@ export async function searchWeb(query: string, options: ResearchOptions = {}): P
   const headers: Record<string, string> = {
     accept: "application/json, text/event-stream",
     "content-type": "application/json",
-    "user-agent": options.userAgent ?? "MuseCodeIcon/4.1",
+    "user-agent": options.userAgent ?? "MuseCodeIcon/4.2",
     ...(apiKey ? { "X-API-Key": apiKey } : { "X-TinyFish-Access-Mode": "keyless" }),
   };
   const post = (body: unknown, extra: Record<string, string> = {}) =>
@@ -147,7 +147,7 @@ export async function searchWeb(query: string, options: ResearchOptions = {}): P
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "musecodeicon", version: "4.1" } },
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "musecodeicon", version: "4.2" } },
     });
     if (!init.ok) {
       throw new Error(`TinyFish initialize failed with HTTP ${init.status}.`);

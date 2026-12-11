@@ -1,6 +1,6 @@
 {
   "name": "@musecodeicon/server",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "description": "MuseCodeIcon local server: REST + SSE bridge between the shared UI and Muse MSP hosts",

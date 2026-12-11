@@ -1704,7 +1704,20 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
-## v4.2.0 issues sweep (11 Dec 2026, unreleased)
+## v4.2.0 — hardening sweep, per-session skills, browser tabs
+
+- **Ships:** the issues sweep below — server hardening, diagnostics bundle,
+  model drift guard, frontend pruning, browser console/tabs/downloads,
+  per-session skill allowlists, feed update checks, thread-cache controls,
+  accessibility guard, phone-steering guidance, and the signing runbook with
+  secret-gated macOS notarization hooks.
+- **Version:** 4.2.0 in all six `package.json` manifests and `package-lock.json`
+  (root + 5 workspace entries), `Cargo.toml`, the `musecodeicon` line of
+  `Cargo.lock`, `tauri.conf.json`, the research client version strings, and
+  `CONTRIBUTING.md`'s newest tag; changelog entry added; desktop and root
+  README download links, feature list and roadmap moved on.
+
+## Issues sweep behind v4.2.0 (11 Dec 2026)
 
 Worked the open queue one by one, in dependency order. Each item landed as its
 own commit with tests before the next began.
