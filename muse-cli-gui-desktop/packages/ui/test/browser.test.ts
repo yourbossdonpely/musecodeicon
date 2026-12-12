@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { activeBrowserTab, browserActivateTab, browserBack, browserCloseTab, browserForward, browserGo, browserNewTab, browserTabsBack, browserTabsGo, browserTabsSync, EMPTY_BROWSER_TAB, EMPTY_BROWSER_TABS, isSearchQuery, normalizeUrl, pageContextFromSnapshot, parseConsoleEntries } from "../src/model/browser.js";
+import { treeButtonShowsTree } from "../src/components/files/FilesPanel.js";
 
 describe("normalizeUrl", () => {
   it("adds https and trims", () => {
@@ -146,5 +147,17 @@ describe("browser tabs", () => {
     assert.equal(noneLeft.tabs.length, 1);
     assert.equal(activeBrowserTab(noneLeft).current, null);
     assert.equal(browserCloseTab(state, 9), state, "out-of-range close is a no-op");
+  });
+});
+
+describe("treeButtonShowsTree", () => {
+  it("always shows the tree while browsing, whatever sat behind the browser", () => {
+    assert.equal(treeButtonShowsTree(true, true), true, "tree was on behind the browser: clicking it returns to the tree, not the file");
+    assert.equal(treeButtonShowsTree(true, false), true, "file was behind the browser: clicking it opens the tree");
+  });
+
+  it("toggles normally when not browsing", () => {
+    assert.equal(treeButtonShowsTree(false, true), false, "tree showing: go back to the open file");
+    assert.equal(treeButtonShowsTree(false, false), true, "file showing: open the tree");
   });
 });

@@ -42,6 +42,11 @@ function iconFor(name: string): ReactNode {
   return isCode ? <FileCodeIcon size={14} className={tone} /> : <FileIcon size={14} className={tone} />;
 }
 
+/** What the tree button asks for: while browsing it always means "show the tree", never a toggle. */
+export function treeButtonShowsTree(browsing: boolean, showTree: boolean): boolean {
+  return browsing ? true : !showTree;
+}
+
 /** The file viewer beside a thread: open files as tabs, or the project's tree to find one. */
 export function FilesPanel(props: { sessionId: string; cwd: string }) {
   const controller = useController();
@@ -69,12 +74,12 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
     >
       <ResizeHandle />
       <header data-drag-region {...drag} className="flex h-12 shrink-0 items-center gap-1 border-b border-line pr-2 pl-2">
-        <Tip label={showTree ? "Back to the open file" : "Show files"}>
+        <Tip label={browsing || !showTree ? "Show files" : "Back to the open file"}>
           <IconButton
-            label={showTree ? "Back to the open file" : "Show files"}
-            active={showTree && !browsing}
-            disabled={showTree && !active}
-            onClick={() => controller.showFileTree(props.sessionId, !showTree)}
+            label={browsing || !showTree ? "Show files" : "Back to the open file"}
+            active={!browsing && showTree}
+            disabled={!browsing && showTree && !active}
+            onClick={() => controller.showFileTree(props.sessionId, treeButtonShowsTree(browsing, showTree))}
             {...noDrag}
           >
             <TreeViewIcon size={15} />
