@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "4.2.4",
+    "body": "### Changed\n\n- **The terminal lives in the top bar now.** The terminal button sits beside the browser (globe) button in the files panel header and opens the terminal as a panel view; the card above the composer is gone, so the files-changed bar sits directly over the composer where the space is used best. Tree, browser, terminal and file tabs all switch to each other in one click.\n- **The sidebar never cuts off the app's name.** Its narrowest width now stops at 264px, wide enough that \"MuseCodeIcon by Don PELY\" always shows in full, bold and proud.\n\n### Fixed\n\n- **The batch (layers) button explains itself.** It does work — it queues each `---`-separated section of your draft as its own prompt — but it used to sit silently disabled until the draft had separators. It now stays clickable and tells you what's missing when there is nothing to batch yet."
+  },
+  {
     "version": "4.2.3",
     "body": "### Fixed\n\n- **The file-tree button always leaves the browser.** Clicking the tree icon while the web tab is open now switches straight back to the file manager, as everyone expects — previously it could toggle you to the open file instead when the tree had been on behind the browser.\n\n### Changed\n\n- **Providers, redesigned as cards.** Settings → Router providers now shows Meta and each router as a proper card with a status pill (Active / Ready / Needs attention / Disabled), endpoint, model count and key state, plus a Models refresh action. The add/edit form has labeled fields in a dashed card, with headers/body/overrides tucked under Advanced instead of a wall of text boxes."
   },

@@ -1,7 +1,7 @@
 {
   "name": "musecodeicon",
   "private": true,
-  "version": "4.2.3",
+  "version": "4.2.4",
   "author": "Don PELY",
   "license": "GPL-3.0-only",
   "description": "MuseCodeIcon - open-source desktop + web ADE for Meta's Muse Code CLI",

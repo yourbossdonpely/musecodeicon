@@ -1704,6 +1704,25 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
+## v4.2.4 — terminal in the top bar, sidebar keeps its name
+
+- **Terminal moved:** the terminal is now a panel view opened from its button
+  in the files panel header, right after the browser (globe) button, instead
+  of a card in the dock above the composer. Tree/browser/terminal/file tabs
+  switch mutually exclusively; the freed dock space lets the files-changed
+  bar sit directly over the composer. Verified in the demo build
+  (screenshot inspected: terminal fills the panel, input ready).
+- **Layers icon answered:** the composer's stack/layers button is "Queue as
+  batch" — it sends each `---`-separated draft section as its own prompt, and
+  works. It only looked dead because it silently disabled itself until the
+  draft had separators; it now stays clickable and toasts what is missing.
+- **Sidebar floor:** minimum width raised 220 → 264px (clamp and stored-pref
+  validation), measured to fit "MuseCodeIcon by Don PELY" in full at the
+  header's 14px semibold. Old narrower preferences fall back to the default.
+- **Version:** 4.2.4 in all six manifests and `package-lock.json`,
+  `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
+  links and roadmap moved on.
+
 ## v4.2.3 — tree button leaves the browser, provider cards
 
 - **Reported:** clicking the file-tree icon while the web tab is open did not
