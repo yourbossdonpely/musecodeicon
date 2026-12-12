@@ -1723,6 +1723,20 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
   links and roadmap moved on.
 
+### v4.2.4 shipped
+
+- **Tag `v4.2.4`**, run `48919662775`: guard, desktop-windows, desktop-linux,
+  desktop-macos, notes and checksums — all six green first try; 4.2.3's run
+  finished green beside it.
+- **16 assets**; `latest.json` reports `version: 4.2.4` with all ten platform
+  keys under `/download/v4.2.4/`, every entry signed; the downloaded
+  `MuseCodeIcon_4.2.4_x64-setup.exe` hashes to `717b4336…416f8e20d`, exactly
+  what `SHA256SUMS` carries.
+- **Suites before tagging:** server 389 pass + 1 skip, UI 644/644, web 76/76,
+  daemon 66/66, Rust 20/20. Terminal-in-panel and the provider cards were
+  screenshot-verified in the demo build; the tree-toggle and panel
+  mutual-exclusion are unit-tested.
+
 ## v4.2.3 — tree button leaves the browser, provider cards
 
 - **Reported:** clicking the file-tree icon while the web tab is open did not
