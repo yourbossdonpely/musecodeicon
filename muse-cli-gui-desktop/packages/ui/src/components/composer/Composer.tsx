@@ -1015,14 +1015,15 @@ export function Composer(props: ComposerProps) {
           </Tip>
         ) : null}
         {props.sessionId && !props.readOnly ? (
-          <Tip label="Queue each --- section as its own prompt, in order">
+          <Tip label="Queue as batch: separate sections with a --- line">
             <IconButton
               size="md"
               label="Queue as batch"
-              disabled={starting || splitBatch(text).length < 2}
+              disabled={starting}
               onClick={() => {
                 const parts = splitBatch(text);
                 if (parts.length < 2) {
+                  controller.toast("info", "Nothing to batch yet", "Separate sections with a --- line on its own, then queue each as its own prompt.");
                   return;
                 }
                 stopSpeech();

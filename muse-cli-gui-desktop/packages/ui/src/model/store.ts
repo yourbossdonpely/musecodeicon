@@ -163,6 +163,8 @@ export interface FilePanel {
   line: import("./files.js").LineRange | null;
   /** The panel shows the browser tab instead of files; file state underneath is kept. */
   browser: boolean;
+  /** The panel shows the terminal instead of files; file state underneath is kept. */
+  terminal: boolean;
 }
 
 /** An edit not yet saved, with the version of the file it started from. */
@@ -172,6 +174,8 @@ export interface FileDraft {
 }
 
 export const DEFAULT_SIDEBAR_WIDTH = 284;
+/** Narrowest the sidebar drags: below this the app's own name in its header would cut off. */
+export const SIDEBAR_MIN_WIDTH = 264;
 
 export function defaultPrefs(now = new Date().toISOString()): Prefs {
   return {
@@ -442,7 +446,7 @@ export function revivePrefs(raw: unknown, fallback: Prefs): Prefs {
   return {
     groupBy: pick("groupBy", (v) => v === "project" || v === "status"),
     theme: pick("theme", (v) => v === "system" || v === "light" || v === "dark"),
-    sidebarWidth: pick("sidebarWidth", (v) => typeof v === "number" && v >= 220 && v <= 480),
+    sidebarWidth: pick("sidebarWidth", (v) => typeof v === "number" && v >= SIDEBAR_MIN_WIDTH && v <= 480),
     sidebarCollapsed: pick("sidebarCollapsed", (v) => typeof v === "boolean"),
     collapsedProjects: pick("collapsedProjects", (v) => Array.isArray(v) && v.every((x) => typeof x === "string")),
     openShelves: pick("openShelves", (v) => Array.isArray(v) && v.every((x) => typeof x === "string")),

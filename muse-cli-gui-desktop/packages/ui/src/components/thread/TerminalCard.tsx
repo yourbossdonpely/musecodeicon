@@ -5,7 +5,7 @@ import { CaretRightIcon, TerminalWindowIcon } from "../ui/icons.js";
 import { cn } from "../ui/primitives.js";
 
 /** A thread's terminal: run workspace commands without leaving the app. Runs also appear in the transcript. */
-export function TerminalCard(props: { sessionId: string; readOnly: boolean }) {
+export function TerminalCard(props: { sessionId: string; readOnly: boolean; embedded?: boolean }) {
   const controller = useController();
   const ime = useImeGuard();
   const runs = useApp((s) => s.threads[props.sessionId]?.shellRuns ?? []);
@@ -36,22 +36,30 @@ export function TerminalCard(props: { sessionId: string; readOnly: boolean }) {
     void controller.runCommand(props.sessionId, clean);
   };
   return (
-    <section aria-label="Terminal" className="rounded-xl bg-sunken">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex h-8 w-full items-center gap-2 rounded-xl px-2 text-left transition-colors hover:bg-hover"
-      >
-        <TerminalWindowIcon size={14} className="shrink-0 text-subtle" />
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted">Terminal</span>
-        {runs.length > 0 ? <span className="shrink-0 text-xs text-subtle tabular-nums">{runs.length}</span> : null}
-        <CaretRightIcon size={12} className={cn("shrink-0 text-subtle transition-transform duration-150", open && "rotate-90")} />
-      </button>
-      {open ? (
-        <div className="flex flex-col gap-1 px-2 pb-2">
+    <section aria-label="Terminal" className={props.embedded ? "flex h-full min-h-0 flex-col bg-bg" : "rounded-xl bg-sunken"}>
+      {props.embedded ? (
+        <div className="flex h-8 shrink-0 items-center gap-2 px-2">
+          <TerminalWindowIcon size={14} className="shrink-0 text-subtle" />
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted">Terminal</span>
+          {runs.length > 0 ? <span className="shrink-0 text-xs text-subtle tabular-nums">{runs.length}</span> : null}
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="flex h-8 w-full items-center gap-2 rounded-xl px-2 text-left transition-colors hover:bg-hover"
+        >
+          <TerminalWindowIcon size={14} className="shrink-0 text-subtle" />
+          <span className="min-w-0 flex-1 truncate text-xs font-medium text-muted">Terminal</span>
+          {runs.length > 0 ? <span className="shrink-0 text-xs text-subtle tabular-nums">{runs.length}</span> : null}
+          <CaretRightIcon size={12} className={cn("shrink-0 text-subtle transition-transform duration-150", open && "rotate-90")} />
+        </button>
+      )}
+      {open || props.embedded ? (
+        <div className={props.embedded ? "flex min-h-0 flex-1 flex-col gap-1 px-2 pb-2" : "flex flex-col gap-1 px-2 pb-2"}>
           {runs.length > 0 ? (
-            <ol className="flex max-h-56 flex-col gap-2 overflow-y-auto py-1" aria-label="Command history">
+            <ol className={props.embedded ? "flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto py-1" : "flex max-h-56 flex-col gap-2 overflow-y-auto py-1"} aria-label="Command history">
               {runs.slice(-50).map((run) => (
                 <li key={run.id} className="min-w-0">
                   <p className="truncate font-mono text-[11.5px] text-fg">

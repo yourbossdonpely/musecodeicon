@@ -1,4 +1,4 @@
-import { ArrowSquareOutIcon, ArrowsClockwiseIcon, AtIcon, CaretRightIcon, CodeIcon, CopyIcon, EyeIcon, FileAudioIcon, FileCodeIcon, FileIcon, FileImageIcon, FileTextIcon, FileTxtIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MagnifyingGlassIcon, PuzzlePieceIcon, TreeViewIcon, XIcon } from "../ui/icons.js";
+import { ArrowSquareOutIcon, ArrowsClockwiseIcon, AtIcon, CaretRightIcon, CodeIcon, CopyIcon, EyeIcon, FileAudioIcon, FileCodeIcon, FileIcon, FileImageIcon, FileTextIcon, FileTxtIcon, FileVideoIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MagnifyingGlassIcon, PuzzlePieceIcon, TerminalWindowIcon, TreeViewIcon, XIcon } from "../ui/icons.js";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { shallowEqual, useApp, useController } from "../../app/context.js";
 import { useImeGuard } from "../../app/ime.js";
@@ -13,6 +13,7 @@ import type { FileContent, FileEntry } from "../../types.js";
 import { FileLinksContext, Markdown, languageFromPath, type FileLinks } from "../ui/Markdown.js";
 import { SkillFolderForm, WorkspaceSkills } from "../skills/SkillsPanel.js";
 import { BrowserView } from "./BrowserView.js";
+import { TerminalCard } from "../thread/TerminalCard.js";
 import { ContextMenuContent, ContextMenuItem, ContextMenuRoot, ContextMenuSeparator, ContextMenuTrigger, Tip } from "../ui/overlays.js";
 import { Button, IconButton, Spinner, cn, isMac } from "../ui/primitives.js";
 import { highlight } from "sugar-high";
@@ -58,6 +59,8 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
   const tabs = panel?.tabs ?? [];
   const active = panel?.active ?? null;
   const browsing = panel?.browser ?? false;
+  const terminalView = (panel?.terminal ?? false) && !props.cwd.startsWith("ssh://");
+  const readOnly = useApp((s) => Boolean(s.threads[props.sessionId]?.readOnly));
   const showTree = !panel || panel.tree || !active;
   const close = (path: string) => {
     const dirty = drafts[fileKey(props.cwd, path)];
@@ -95,6 +98,18 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
             <GlobeIcon size={15} />
           </IconButton>
         </Tip>
+        {!props.cwd.startsWith("ssh://") ? (
+          <Tip label={terminalView ? "Back to files" : "Terminal"}>
+            <IconButton
+              label={terminalView ? "Back to files" : "Terminal"}
+              active={terminalView}
+              onClick={() => controller.showTerminal(props.sessionId, !terminalView)}
+              {...noDrag}
+            >
+              <TerminalWindowIcon size={15} />
+            </IconButton>
+          </Tip>
+        ) : null}
         <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" {...noDrag}>
           {tabs.map((path) => {
             const selected = path === active && !showTree;
@@ -140,6 +155,8 @@ export function FilesPanel(props: { sessionId: string; cwd: string }) {
       <div className="min-h-0 flex-1">
         {browsing ? (
           <BrowserView sessionId={props.sessionId} />
+        ) : terminalView ? (
+          <TerminalCard sessionId={props.sessionId} readOnly={readOnly} embedded />
         ) : showTree ? (
           <FileTree sessionId={props.sessionId} cwd={props.cwd} />
         ) : active ? (

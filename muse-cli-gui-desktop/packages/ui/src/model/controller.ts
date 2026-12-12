@@ -78,6 +78,7 @@ import { APPLY_REVIEW_PROMPT, buildReviewPrompt, isReviewTurn } from "./review.j
 import {
   FILES_WIDTH_MAX,
   FILES_WIDTH_MIN,
+  SIDEBAR_MIN_WIDTH,
   Store,
   ZOOM_MAX,
   ZOOM_MIN,
@@ -4909,7 +4910,7 @@ export class MuseCodeIconController {
 
   private patchPanel(sessionId: string, fn: (panel: FilePanel) => FilePanel): void {
     this.update((s) => {
-      const current = s.filePanels[sessionId] ?? { tabs: [], active: null, tree: true, line: null, browser: false };
+      const current = s.filePanels[sessionId] ?? { tabs: [], active: null, tree: true, line: null, browser: false, terminal: false };
       return { ...s, filePanels: { ...s.filePanels, [sessionId]: fn(current) } };
     });
   }
@@ -4930,6 +4931,7 @@ export class MuseCodeIconController {
       tree: false,
       line: line ?? target.line,
       browser: false,
+      terminal: false,
     }));
     if (!this.state.prefs.filesOpen) {
       this.setPrefs({ filesOpen: true });
@@ -4938,12 +4940,17 @@ export class MuseCodeIconController {
   }
 
   showFileTree(sessionId: string, tree: boolean): void {
-    this.patchPanel(sessionId, (panel) => ({ ...panel, tree: tree || panel.active === null, browser: false }));
+    this.patchPanel(sessionId, (panel) => ({ ...panel, tree: tree || panel.active === null, browser: false, terminal: false }));
   }
 
   /** Shows the in-app browser tab beside the files, or back to files. Panel state is kept either way. */
   showBrowser(sessionId: string, open: boolean): void {
-    this.patchPanel(sessionId, (panel) => ({ ...panel, browser: open }));
+    this.patchPanel(sessionId, (panel) => ({ ...panel, browser: open, terminal: open ? false : panel.terminal }));
+  }
+
+  /** Shows the terminal in the panel beside the files, or back to files. */
+  showTerminal(sessionId: string, open: boolean): void {
+    this.patchPanel(sessionId, (panel) => ({ ...panel, terminal: open, browser: open ? false : panel.browser }));
   }
 
   /** Navigates the thread's active browser tab, recording its history. */
@@ -5025,7 +5032,7 @@ export class MuseCodeIconController {
   }
 
   activateFile(sessionId: string, path: string): void {
-    this.patchPanel(sessionId, (panel) => (panel.tabs.includes(path) ? { ...panel, active: path, tree: false, line: null, browser: false } : panel));
+    this.patchPanel(sessionId, (panel) => (panel.tabs.includes(path) ? { ...panel, active: path, tree: false, line: null, browser: false, terminal: false } : panel));
   }
 
   /** Closes a tab, discarding its unsaved edit; the view asks first when there is one. */
@@ -5039,7 +5046,7 @@ export class MuseCodeIconController {
       const tabs = panel.tabs.filter((tab) => tab !== path);
       // The neighbour to the left takes over, as in an editor; closing the last tab shows the tree.
       const active = panel.active !== path ? panel.active : (tabs[Math.max(0, index - 1)] ?? null);
-      return { tabs, active, tree: active === null ? true : panel.tree, line: panel.active === path ? null : panel.line, browser: panel.browser };
+      return { tabs, active, tree: active === null ? true : panel.tree, line: panel.active === path ? null : panel.line, browser: panel.browser, terminal: false };
     });
   }
 
@@ -5200,7 +5207,7 @@ export class MuseCodeIconController {
   }
 
   setSidebarWidth(width: number): void {
-    this.setPrefs({ sidebarWidth: Math.round(Math.min(480, Math.max(220, width))) });
+    this.setPrefs({ sidebarWidth: Math.round(Math.min(480, Math.max(SIDEBAR_MIN_WIDTH, width))) });
   }
 
   toggleProjectCollapsed(cwd: string): void {

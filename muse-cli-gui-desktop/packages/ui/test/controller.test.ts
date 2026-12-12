@@ -2986,16 +2986,16 @@ describe("MuseCodeIconController", () => {
 
     assert.equal(controller.openFile("s1", "/work/app/src/app.js:4-5"), true);
     assert.equal(controller.store.get().prefs.filesOpen, true, "opening a file shows the viewer");
-    assert.deepEqual(panel(), { tabs: ["src/app.js"], active: "src/app.js", tree: false, line: { start: 4, end: 5 }, browser: false });
+    assert.deepEqual(panel(), { tabs: ["src/app.js"], active: "src/app.js", tree: false, line: { start: 4, end: 5 }, browser: false, terminal: false });
     controller.openFile("s1", "README.md");
     controller.openFile("s1", "src/app.js");
     assert.deepEqual(panel()?.tabs, ["src/app.js", "README.md"], "an open file is not opened twice");
     assert.equal(panel()?.active, "src/app.js");
 
     controller.closeFile("s1", "src/app.js");
-    assert.deepEqual(panel(), { tabs: ["README.md"], active: "README.md", tree: false, line: null, browser: false });
+    assert.deepEqual(panel(), { tabs: ["README.md"], active: "README.md", tree: false, line: null, browser: false, terminal: false });
     controller.closeFile("s1", "README.md");
-    assert.deepEqual(panel(), { tabs: [], active: null, tree: true, line: null, browser: false });
+    assert.deepEqual(panel(), { tabs: [], active: null, tree: true, line: null, browser: false, terminal: false });
     assert.equal(controller.openFile("s1", "https://github.com/yourbossdonpely/musecodeicon"), false, "a web link is not a file");
     controller.toggleFiles();
     assert.equal(controller.store.get().prefs.filesOpen, false);
@@ -3019,6 +3019,19 @@ describe("MuseCodeIconController", () => {
     controller.showBrowser("s1", true);
     controller.activateFile("s1", "README.md");
     assert.equal(panel()?.browser, false, "a file tab leaves the browser");
+    controller.showTerminal("s1", true);
+    assert.equal(panel()?.terminal, true, "the terminal takes the panel");
+    assert.equal(panel()?.browser, false);
+    controller.showBrowser("s1", true);
+    assert.equal(panel()?.terminal, false, "the browser leaves the terminal");
+    controller.showTerminal("s1", true);
+    controller.showFileTree("s1", true);
+    assert.equal(panel()?.terminal, false, "the tree button leaves the terminal");
+    assert.equal(panel()?.tree, true);
+    controller.showTerminal("s1", true);
+    controller.showTerminal("s1", false);
+    assert.equal(panel()?.terminal, false, "toggling the terminal off returns to the files");
+    assert.equal(panel()?.active, "README.md", "the open file waited underneath throughout");
     stop();
   });
 
