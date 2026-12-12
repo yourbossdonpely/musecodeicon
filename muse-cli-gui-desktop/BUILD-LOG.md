@@ -1743,6 +1743,15 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
   `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
   links and roadmap moved on.
 
+### v4.2.3 shipped
+
+- **Tag `v4.2.3`**, run `48917329938`: guard, desktop-windows, desktop-linux,
+  desktop-macos, notes and checksums — all six green first try.
+- **16 assets**; `latest.json` reports `version: 4.2.3` with all ten platform
+  keys under `/download/v4.2.3/`, every entry signed; the downloaded
+  `MuseCodeIcon_4.2.3_x64-setup.exe` hashes to `7ba2ce7e…74800b317`, exactly
+  what `SHA256SUMS` carries.
+
 ## v4.2.2 — snapshots stay current while you work
 
 - **Reported:** closing and reopening the app, then opening the thread just
