@@ -9,6 +9,10 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    "version": "4.2.3",
+    "body": "### Fixed\n\n- **The file-tree button always leaves the browser.** Clicking the tree icon while the web tab is open now switches straight back to the file manager, as everyone expects — previously it could toggle you to the open file instead when the tree had been on behind the browser.\n\n### Changed\n\n- **Providers, redesigned as cards.** Settings → Router providers now shows Meta and each router as a proper card with a status pill (Active / Ready / Needs attention / Disabled), endpoint, model count and key state, plus a Models refresh action. The add/edit form has labeled fields in a dashed card, with headers/body/overrides tucked under Advanced instead of a wall of text boxes."
+  },
+  {
     "version": "4.2.2",
     "body": "### Fixed\n\n- **Reopening a thread you were just working on is instant again.** Thread snapshots used to freeze at the moment a thread loaded, so everything you did afterwards was missing on the next app start — reopening paid a full cold host load to converge. Streamed events now append to the snapshot as they happen (flushed on every turn completion), so the snapshot you reopen from is the thread you left, and its sync settles in milliseconds instead of minutes."
   },

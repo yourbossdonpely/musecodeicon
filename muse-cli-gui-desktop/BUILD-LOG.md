@@ -1704,6 +1704,26 @@ test coverage mapped per package, gaps closed with tests, one real bug fixed.
 - **Hygiene:** `.local/` (browse relay token) gitignored — runtime state is
   never committed.
 
+## v4.2.3 — tree button leaves the browser, provider cards
+
+- **Reported:** clicking the file-tree icon while the web tab is open did not
+  reliably switch back to the file manager; users had to click the globe.
+- **Cause:** the tree button passed `!showTree` computed from the pre-browser
+  panel state, so with the tree already on behind the browser it toggled to
+  the open file instead. It now always shows the tree while browsing (pure
+  helper + regression tests), and its label/active state read correctly
+  while the browser is up.
+- **Settings polish:** Router providers redesigned as cards — Meta default
+  card, per-router cards with status pill (Active/Ready/Configured/Needs
+  attention/Disabled/Not tested from the same picker gates), endpoint,
+  model count, key state, last probe, and a Models refresh action; the
+  add/edit form is a dashed card with labeled fields and advanced JSON
+  collapsed behind a toggle. Verified visually in the demo build
+  (screenshot inspected) plus the full suites.
+- **Version:** 4.2.3 in all six manifests and `package-lock.json`,
+  `Cargo.toml`/`Cargo.lock`, `tauri.conf.json`; changelog entry; README
+  links and roadmap moved on.
+
 ## v4.2.2 — snapshots stay current while you work
 
 - **Reported:** closing and reopening the app, then opening the thread just

@@ -1,6 +1,6 @@
 [package]
 name = "musecodeicon"
-version = "4.2.2"
+version = "4.2.3"
 authors = ["Don PELY"]
 license = "GPL-3.0-only"
 description = "MuseCodeIcon: desktop ADE for the Muse Code CLI"
