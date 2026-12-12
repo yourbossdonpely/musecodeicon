@@ -8,7 +8,7 @@ import type { VoiceLike } from "../../model/speech.js";
 import { modelDisplayName, modelHint } from "../../model/format.js";
 import type { MuseCodeIconController } from "../../model/controller.js";
 import { CODE_THEMES, ZOOM_MAX, ZOOM_MIN, type AccountLoginState, type CodeTheme, type GroupBy, type ThemePref } from "../../model/store.js";
-import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus, RemoteAccessView, TranscriptCacheView } from "../../types.js";
+import type { AccountView, ApprovalMode, ModelOverrideView, ReasoningEffort, RouterKind, RouterStatus, RouterView, RemoteAccessView, TranscriptCacheView } from "../../types.js";
 import { LEVELS, MODES } from "../composer/Composer.js";
 import { CODE_THEME_LABELS, updateSummary } from "../sidebar/Sidebar.js";
 import { Modal } from "../ui/overlays.js";
@@ -1287,6 +1287,16 @@ function DiagnosticsBundleRow(props: { controller: MuseCodeIconController }) {
   );
 }
 
+/** A router card's status pill, from the same gates the picker uses. */
+function providerStatus(router: RouterView): { label: string; className: string } {
+  if (router.active) return { label: "Active", className: "bg-accent-text text-black" };
+  if (!router.enabled) return { label: "Disabled", className: "bg-sunken text-subtle" };
+  if (router.inPicker) return { label: "Ready", className: "bg-ok/15 text-ok-text" };
+  if (router.healthy) return { label: "Configured", className: "bg-hover text-muted" };
+  if (router.configured) return { label: "Needs attention", className: "bg-warn-soft text-warn-text" };
+  return { label: "Not tested", className: "bg-hover text-subtle" };
+}
+
 function ProviderSettings(props: { controller: MuseCodeIconController }) {
   const providers = useApp((s) => s.providers);
   const { controller } = props;
@@ -1301,6 +1311,7 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [clearKey, setClearKey] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [status, setStatus] = useState<RouterStatus | null>(null);
 
   useEffect(() => {
@@ -1319,6 +1330,7 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
     setOverridesText("");
     setEditingId(null);
     setClearKey(false);
+    setShowAdvanced(false);
   };
   const startEdit = (router: (typeof routers)[number]) => {
     setEditingId(router.id);
@@ -1331,6 +1343,9 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
     setBodyText(Object.keys(router.body).length > 0 ? JSON.stringify(router.body, null, 1) : "");
     setOverridesText(Object.keys(router.modelOverrides).length > 0 ? JSON.stringify(router.modelOverrides, null, 1) : "");
     setClearKey(false);
+    setShowAdvanced(
+      Object.keys(router.headers).length > 0 || Object.keys(router.body).length > 0 || Object.keys(router.modelOverrides).length > 0,
+    );
   };
   const parseJsonField = (label: string, text: string): Record<string, unknown> | null => {
     if (!text.trim()) {
@@ -1386,72 +1401,107 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
   const editingRouter = editingId ? (routers.find((r) => r.id === editingId) ?? null) : null;
 
   return (
-    <>
-      <Row
-        label="Meta"
-        description={
-          providers?.metaDefaults.model
-            ? `Always available, and the default. Muse's own setting picks ${providers.metaDefaults.model}.`
-            : "Always available, and the default. Nothing here can remove it."
-        }
-      >
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={!providers?.activeId}
-          onClick={() => void controller.switchProvider(null)}
-        >
-          Use Meta
-        </Button>
-      </Row>
-
-      {routers.map((router) => (
-        <Row
-          key={router.id}
-          label={
-            <span className="inline-flex items-center gap-1.5">
-              {router.name}
-              {router.active ? (
-                <span className="rounded bg-active px-1 py-px text-2xs text-fg">active</span>
-              ) : null}
+    <div className="flex flex-col gap-2 px-1 py-2">
+      <div className="flex items-center gap-3 rounded-xl border border-line bg-sunken px-3 py-2.5">
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-text font-mono text-sm font-bold text-black">M</span>
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-2 text-sm font-medium text-fg">
+            Meta
+            <span className="rounded bg-accent-text px-1.5 py-px text-2xs font-semibold text-black">
+              {providers?.activeId ? "Default" : "Active"}
             </span>
-          }
-          description={`${router.baseUrl}${
-            router.lastProbe ? ` — ${router.lastProbe.detail}` : " — not tested yet"
-          }${router.hasKey ? " · key saved" : router.apiKeyEnv.length > 0 ? ` · key from ${router.apiKeyEnv.join(", ")}` : " · no key"}`}
-        >
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Toggle
-              checked={router.enabled}
-              label={`Enable ${router.name}`}
-              onChange={(on) =>
-                void controller.saveProvider({
-                  id: router.id,
-                  name: router.name,
-                  kind: router.kind,
-                  baseUrl: router.baseUrl,
-                  enabled: on,
-                })
-              }
-            />
-            <Button size="sm" variant="secondary" disabled={router.active} onClick={() => void controller.switchProvider(router.id)}>
-              Use
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => void controller.testProvider(router.id)}>
-              Test
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => startEdit(router)}>
-              Edit
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => void controller.removeProvider(router.id)}>
-              <TrashIcon size={13} /> Remove
-            </Button>
-          </div>
-        </Row>
-      ))}
+          </p>
+          <p className="truncate text-xs text-muted">
+            {providers?.metaDefaults.model
+              ? `Always available, and the default. Muse's own setting picks ${providers.metaDefaults.model}.`
+              : "Always available, and the default. Nothing here can remove it."}
+          </p>
+        </div>
+        {providers?.activeId ? (
+          <Button size="sm" variant="secondary" onClick={() => void controller.switchProvider(null)}>
+            Use Meta
+          </Button>
+        ) : null}
+      </div>
 
-      <Row label={editingRouter ? `Edit router ${editingRouter.name}` : "Add a router"} description="Any OpenAI-compatible endpoint. Local models are weaker at agentic tool use than Meta's.">
-        <div className="flex w-full min-w-0 flex-col gap-1.5">
+      {routers.map((router) => {
+        const status = providerStatus(router);
+        return (
+          <div key={router.id} className="rounded-xl border border-line bg-sunken px-3 py-2.5">
+            <div className="flex items-center gap-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-accent-text/15 font-mono text-xs font-bold text-accent-text">
+                {router.kind === "lmstudio" ? "LM" : router.kind === "openrouter" ? "OR" : "OC"}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
+                  <span className="truncate">{router.name}</span>
+                  <span className={`rounded px-1.5 py-px text-2xs font-semibold ${status.className}`}>{status.label}</span>
+                </p>
+                <p className="truncate font-mono text-[11px] text-muted" title={router.baseUrl}>
+                  {router.baseUrl}
+                </p>
+                <p className="text-2xs text-subtle">
+                  {router.models.length} model{router.models.length === 1 ? "" : "s"}
+                  {router.hasKey ? " · key saved" : router.apiKeyEnv.length > 0 ? ` · key from ${router.apiKeyEnv.join(", ")}` : " · no key"}
+                  {router.lastProbe ? ` · ${router.lastProbe.detail}` : " · not tested yet"}
+                </p>
+              </div>
+              <Toggle
+                checked={router.enabled}
+                label={`Enable ${router.name}`}
+                onChange={(on) =>
+                  void controller.saveProvider({
+                    id: router.id,
+                    name: router.name,
+                    kind: router.kind,
+                    baseUrl: router.baseUrl,
+                    enabled: on,
+                  })
+                }
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-12">
+              <Button size="sm" variant="secondary" disabled={router.active} onClick={() => void controller.switchProvider(router.id)}>
+                Use
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => void controller.testProvider(router.id)}>
+                Test
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Refresh the model list from this endpoint"
+                aria-label={`Refresh models for ${router.name}`}
+                onClick={() => void controller.refreshProviderModels(router.id)}
+              >
+                <ArrowClockwiseIcon size={13} /> Models
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => startEdit(router)}>
+                Edit
+              </Button>
+              <span className="flex-1" />
+              <Button size="sm" variant="ghost" onClick={() => void controller.removeProvider(router.id)}>
+                <TrashIcon size={13} /> Remove
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+
+      <div className="rounded-xl border border-dashed border-line-strong px-3 py-3">
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-medium text-fg">{editingRouter ? `Edit ${editingRouter.name}` : "Add a router"}</p>
+          <span className="flex-1" />
+          {editingRouter ? (
+            <Button size="sm" variant="ghost" onClick={resetForm}>
+              Cancel
+            </Button>
+          ) : null}
+        </div>
+        <p className="mt-0.5 text-xs text-muted">
+          Any OpenAI-compatible endpoint. Local models are weaker at agentic tool use than Meta's.
+        </p>
+        <div className="mt-2.5 flex flex-col gap-2.5">
           <Pick
             value={kind}
             options={[
@@ -1466,46 +1516,59 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
               );
             }}
           />
-          <input
-            type="text"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Name (optional)"
-            aria-label="Router name"
-            spellCheck={false}
-            className="h-7 min-w-0 rounded-md bg-sunken px-2 text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <input
-            type="url"
-            value={baseUrl}
-            onChange={(event) => setBaseUrl(event.target.value)}
-            placeholder="http://127.0.0.1:1234/v1"
-            aria-label="Router endpoint URL"
-            spellCheck={false}
-            className="h-7 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <input
-            type="password"
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-            placeholder={kind === "lmstudio" ? "API key (leave empty for LM Studio)" : editingRouter?.hasKey ? "API key (saved — leave empty to keep)" : "API key"}
-            aria-label="Router API key"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-7 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <input
-            type="text"
-            value={envVars}
-            onChange={(event) => setEnvVars(event.target.value)}
-            placeholder="Key env vars, comma-separated (e.g. EXPLABS_API_KEY)"
-            aria-label="Router key environment variables"
-            autoComplete="off"
-            spellCheck={false}
-            className="h-7 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted">Name</span>
+            <input
+              type="text"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Optional — defaults from the endpoint"
+              aria-label="Router name"
+              spellCheck={false}
+              className="h-8 min-w-0 rounded-md bg-sunken px-2 text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted">Endpoint URL</span>
+            <input
+              type="url"
+              value={baseUrl}
+              onChange={(event) => setBaseUrl(event.target.value)}
+              placeholder="http://127.0.0.1:1234/v1"
+              aria-label="Router endpoint URL"
+              spellCheck={false}
+              className="h-8 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted">API key</span>
+            <input
+              type="password"
+              value={apiKey}
+              onChange={(event) => setApiKey(event.target.value)}
+              placeholder={kind === "lmstudio" ? "Leave empty for LM Studio" : editingRouter?.hasKey ? "Saved — leave empty to keep" : "Paste the key"}
+              aria-label="Router API key"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[11px] font-medium text-muted">Key from environment variables</span>
+            <input
+              type="text"
+              value={envVars}
+              onChange={(event) => setEnvVars(event.target.value)}
+              placeholder="EXPLABS_API_KEY, OPENAI_API_KEY"
+              aria-label="Router key environment variables"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-8 min-w-0 rounded-md bg-sunken px-2 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+            />
+          </label>
           <p className="text-2xs text-subtle">
-            The key is written to this app&apos;s own providers.json, never to Muse&apos;s settings and never to a log. Env vars are read when a request is sent; the explicit key wins when both exist.
+            The key is written to this app&apos;s own providers.json, never to Muse&apos;s settings and never to a log. Env vars
+            are read when a request is sent; the explicit key wins when both exist.
           </p>
           {editingRouter?.hasKey ? (
             <div>
@@ -1514,45 +1577,55 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
               </Button>
             </div>
           ) : null}
-          <textarea
-            value={headersText}
-            onChange={(event) => setHeadersText(event.target.value)}
-            placeholder={'Extra headers, JSON (e.g. {"X-Title": "My App"})'}
-            aria-label="Router extra headers JSON"
-            spellCheck={false}
-            rows={2}
-            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <textarea
-            value={bodyText}
-            onChange={(event) => setBodyText(event.target.value)}
-            placeholder={'Extra request body, JSON (e.g. {"reasoning_effort": "medium"})'}
-            aria-label="Router extra request body JSON"
-            spellCheck={false}
-            rows={2}
-            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <textarea
-            value={overridesText}
-            onChange={(event) => setOverridesText(event.target.value)}
-            placeholder={'Per-model overrides, JSON (e.g. {"o1": {"capabilities": {"tools": false}}})'}
-            aria-label="Router per-model overrides JSON"
-            spellCheck={false}
-            rows={3}
-            className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
-          />
-          <p className="text-2xs text-subtle">
-            Headers, body and overrides apply to every call through this router; per-model entries win. Never put secrets in them — use the key or env fields.
-          </p>
-          <div className="flex items-center gap-2">
+          <div>
+            <button
+              type="button"
+              aria-expanded={showAdvanced}
+              onClick={() => setShowAdvanced((open) => !open)}
+              className="text-[11px] font-medium text-muted underline decoration-dotted underline-offset-2 hover:text-fg"
+            >
+              {showAdvanced ? "Hide advanced" : "Advanced: headers, request body, per-model overrides"}
+            </button>
+          </div>
+          {showAdvanced ? (
+            <>
+              <textarea
+                value={headersText}
+                onChange={(event) => setHeadersText(event.target.value)}
+                placeholder={'Extra headers, JSON (e.g. {"X-Title": "My App"})'}
+                aria-label="Router extra headers JSON"
+                spellCheck={false}
+                rows={2}
+                className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+              />
+              <textarea
+                value={bodyText}
+                onChange={(event) => setBodyText(event.target.value)}
+                placeholder={'Extra request body, JSON (e.g. {"reasoning_effort": "medium"})'}
+                aria-label="Router extra request body JSON"
+                spellCheck={false}
+                rows={2}
+                className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+              />
+              <textarea
+                value={overridesText}
+                onChange={(event) => setOverridesText(event.target.value)}
+                placeholder={'Per-model overrides, JSON (e.g. {"o1": {"capabilities": {"tools": false}}})'}
+                aria-label="Router per-model overrides JSON"
+                spellCheck={false}
+                rows={3}
+                className="min-w-0 rounded-md bg-sunken px-2 py-1.5 font-mono text-xs text-fg outline-none placeholder:text-subtle focus-visible:ring-2 focus-visible:ring-accent"
+              />
+              <p className="text-2xs text-subtle">
+                These apply to every call through this router; per-model entries win. Never put secrets in them — use the key
+                or env fields.
+              </p>
+            </>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="secondary" disabled={saving || !baseUrl.trim()} onClick={() => void save()}>
               <PlusIcon size={13} /> {saving ? "Testing…" : editingRouter ? "Save and test" : "Add and test"}
             </Button>
-            {editingRouter ? (
-              <Button size="sm" variant="ghost" onClick={resetForm}>
-                Cancel
-              </Button>
-            ) : null}
             {status?.lmStudio.available ? (
               <Button size="sm" variant="ghost" onClick={() => void controller.startLmStudio()}>
                 <ArrowClockwiseIcon size={13} /> Start LM Studio
@@ -1561,14 +1634,12 @@ function ProviderSettings(props: { controller: MuseCodeIconController }) {
           </div>
           {status ? (
             <p className="text-2xs text-subtle">
-              {status.adapter.listening
-                ? `Adapter listening on 127.0.0.1:${status.adapter.port ?? "?"}.`
-                : "Adapter is idle until a router is active."}{" "}
+              {status.adapter.listening ? `Adapter listening on 127.0.0.1:${status.adapter.port ?? "?"}.` : "Adapter is idle until a router is active."}{" "}
               {status.lmStudio.detail}
             </p>
           ) : null}
         </div>
-      </Row>
-    </>
+      </div>
+    </div>
   );
 }
