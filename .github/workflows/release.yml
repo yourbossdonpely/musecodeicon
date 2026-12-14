@@ -157,7 +157,7 @@ jobs:
           Copy-Item $resources $stage -Recurse
           $zip = "MuseCodeIcon_${version}_x64-portable.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal -Force
-          gh release upload "$env:GITHUB_REF_NAME" $zip --clobber
+          gh release upload "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" $zip --clobber
 
   # Frosted Glass edition, Windows: the same build with the frosted variant stamped
   # (VITE_APP_VARIANT reaches the web build inside beforeBuildCommand) and the frosted
@@ -238,7 +238,7 @@ jobs:
             Move-Item -LiteralPath $sig.FullName -Destination $newSig -Force
             $uploads += $newSig
           }
-          gh release upload "$env:GITHUB_REF_NAME" $uploads --clobber
+          gh release upload "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" $uploads --clobber
       - name: Package and upload the Frosted Glass Windows portable zip
         shell: pwsh
         env:
@@ -268,7 +268,7 @@ jobs:
           Copy-Item $resources $stage -Recurse
           $zip = "MuseCodeIcon-FrostedGlass_${version}_x64-portable.zip"
           Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal -Force
-          gh release upload "$env:GITHUB_REF_NAME" $zip --clobber
+          gh release upload "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" $zip --clobber
 
   desktop-macos:
     # The universal build compiles two architectures; a hung step should not burn the 6-hour default.
@@ -419,7 +419,7 @@ jobs:
           [ -n "$app" ] && [ -d "$app" ] || { echo "::error::Missing the macOS .app bundle" >&2; exit 1; }
           zip="MuseCodeIcon_${version}_universal-macos.zip"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$zip" --clobber
       # "Released" has to mean more than "compiled": start the bundle and ask it for its UI. The app
       # boots its own server in a thread and writes the port to its data dir before the window loads,
       # so this proves the sidecar Node.js, resources and frontend inside the .app all resolve.
@@ -588,7 +588,7 @@ jobs:
           [ -n "$dmg" ] && [ -f "$dmg" ] || { echo "::error::Missing the Frosted Glass dmg" >&2; exit 1; }
           new_dmg="$bundle/dmg/MuseCodeIcon-FrostedGlass_${version}_universal.dmg"
           mv "$dmg" "$new_dmg"; uploads+=("$new_dmg")
-          gh release upload "$GITHUB_REF_NAME" "${uploads[@]}" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
       - name: Package and upload the Frosted Glass macOS zip
         shell: bash
         env:
@@ -600,7 +600,7 @@ jobs:
           [ -n "$app" ] && [ -d "$app" ] || { echo "::error::Missing the Frosted Glass .app bundle" >&2; exit 1; }
           zip="MuseCodeIcon-FrostedGlass_${version}_universal-macos.zip"
           ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
-          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$zip" --clobber
       - name: Smoke test - launch the Frosted Glass bundle and check it serves its UI
         shell: bash
         timeout-minutes: 8
@@ -708,7 +708,7 @@ jobs:
           cd "$appimage_dir"
           zip -j "$GITHUB_WORKSPACE/muse-cli-gui-desktop/$zip" "$(basename "$appimage")"
           cd "$GITHUB_WORKSPACE/muse-cli-gui-desktop"
-          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$zip" --clobber
       # The same proof on Linux: unpack the AppImage (no FUSE in CI), start it on a virtual display and
       # fetch the UI from the port its server publishes. WebKitGTK needs the compositing and sandbox
       # switches off to draw on Xvfb.
@@ -817,7 +817,7 @@ jobs:
           rename_upload "$deb" "$base/deb/MuseCodeIcon-FrostedGlass_${version}_amd64.deb"
           rpm="$(find "$base/rpm" -maxdepth 1 -name '*.rpm' -type f | head -1)"
           rename_upload "$rpm" "$base/rpm/MuseCodeIcon-FrostedGlass-${version}-1.x86_64.rpm"
-          gh release upload "$GITHUB_REF_NAME" "${uploads[@]}" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${uploads[@]}" --clobber
       - name: Package and upload the Frosted Glass Linux portable zip
         shell: bash
         env:
@@ -832,7 +832,7 @@ jobs:
           cd "$appimage_dir"
           zip -j "$GITHUB_WORKSPACE/muse-cli-gui-desktop/$zip" "$(basename "$appimage")"
           cd "$GITHUB_WORKSPACE/muse-cli-gui-desktop"
-          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "$zip" --clobber
       - name: Smoke test - launch the Frosted Glass bundle and check it serves its UI
         shell: bash
         timeout-minutes: 8
@@ -1027,6 +1027,8 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           { echo "$marker"; echo; echo "$entry"; echo; echo "---"; echo; printf '%s\n' "$body"; } > "$work/notes.md"
           gh release edit "$RELEASE_TAG" --notes-file "$work/notes.md"
+
+
 
 
 
