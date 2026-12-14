@@ -57,7 +57,7 @@ You need the `muse` CLI installed and signed in (`muse login`) on a Muse Code pl
 [![Muse Code](https://img.shields.io/badge/powered_by-Muse%20Code%20CLI%20(MSP)-0668E1.svg)](https://developer.meta.com/ai/products/muse-code)
 [![Contributors](https://img.shields.io/github/contributors/yourbossdonpely/musecodeicon.svg)](https://github.com/yourbossdonpely/musecodeicon/graphs/contributors)
 
-> 🏆 **Why MuseCodeIcon.** More features than any other Muse GUI — including [Helicon](https://github.com/HarjjotSinghh/helicon), which hasn't shipped since v0.23.6: **30+ exclusive features** no other Muse GUI has together. **Scheduled prompts** that run themselves · **skill folders + automatic loading** that reads your prompt and loads the matching skill for you · **MCP server manager** · **one-click review pass** · **terminal card** · **message edit + rollback** · **task modes** (build/supervised/plan/research/debug) · **follow-up chips** · **read aloud** · **share links** · **syntax diagnostics** · **bare-path auto-attach** · **prompt history + templates** · **turn timeline** · **checkpoints + undo** · **queued message edit + send-now** · **file tree icon colors** · **session handoff** · **worktree manager** · **@-symbol mentions** · **usage forecasting** · **apply review findings** · **bulk thread ops** · **in-app browser + web research**. Full list in [Idea](#idea).
+> 🏆 **Why MuseCodeIcon.** More features than any other Muse GUI — including EEB which hasn't shipped since v0.23.6: **30+ exclusive features** no other Muse GUI has together. **Scheduled prompts** that run themselves · **skill folders + automatic loading** that reads your prompt and loads the matching skill for you · **MCP server manager** · **one-click review pass** · **terminal card** · **message edit + rollback** · **task modes** (build/supervised/plan/research/debug) · **follow-up chips** · **read aloud** · **share links** · **syntax diagnostics** · **bare-path auto-attach** · **prompt history + templates** · **turn timeline** · **checkpoints + undo** · **queued message edit + send-now** · **file tree icon colors** · **session handoff** · **worktree manager** · **@-symbol mentions** · **usage forecasting** · **apply review findings** · **bulk thread ops** · **in-app browser + web research**. Full list in [Idea](#idea).
 
 > **MuseCodeIcon** - home of the Muses. An open-source desktop + web ADE for Meta's **Muse Code CLI** (`muse`), in the spirit of the Claude Code desktop app and the Codex / ChatGPT desktop app.
 
@@ -288,5 +288,5 @@ MuseCodeIcon is developed in a private repository, so pull requests cannot be ac
 
 ## License
 
-[GNU General Public License v3](LICENSE) © 2026 Don PELY. Based in part on Helicon (MIT) — see the third-party notices in [LICENSE](LICENSE).
+[GNU General Public License v3](LICENSE) © 2026 Don PELY. — see the third-party notices in [LICENSE](LICENSE).
 
