@@ -289,6 +289,8 @@ MuseCodeIcon is developed in a private repository, so pull requests cannot be ac
 
 ## License
 
-[GNU General Public License v3](LICENSE) © 2026 Don PELY. — see the third-party notices in [LICENSE](LICENSE).
+[GNU General Public License v3](LICENSE) © 2026 Don PELY.
+
+**Attribution is required.** MuseCodeIcon was created by Don PELY. Anyone who redistributes the program or a modified version must keep the copyright notice and the license text intact, attribute the original work to Don PELY, mark modified files as changed, and distribute derivatives only under GPL-3.0 together with their complete corresponding source. See [NOTICE](NOTICE) for the full attribution terms. The name "MuseCodeIcon" must not be used to imply endorsement of derivative works.
 
 
