@@ -4,7 +4,8 @@
 
 # MuseCodeIcon by Don PELY
 
-**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the GNU General Public License v3. The source code is not published — it is held in a private repository; installers are on the Releases page.
+**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the GNU General Public License v3.
+The source code is not published — it is held in a private repository; installers are on the Releases page.
 **Gold on black, on every platform.**
 
 > **Unofficial community project — not made, endorsed, or supported by Meta. Not affiliated with Meta.**
