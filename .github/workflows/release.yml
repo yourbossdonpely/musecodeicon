@@ -1,0 +1,1021 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Rebuilds and republishes an existing tag: `gh workflow run release.yml --ref v0.23.6`. The ref
+  # must be the tag itself: the guard job below refuses to publish anything else, so a manual run
+  # from a branch cannot create a release named after the branch.
+  workflow_dispatch:
+
+# One release at a time, and never cancel a run halfway through uploading assets.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Cheap pre-flight: fails in seconds, before three OS builds, if the tag is not a v* tag that
+  # matches the version inside tauri.conf.json (artifact names and the release title come from it).
+  guard:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - name: Check the ref is a v* tag matching the app version
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/tags/v*) ;;
+            *) echo "::error::Run this workflow on a v* tag: push one, or 'gh workflow run release.yml --ref vX.Y.Z'. Got $GITHUB_REF." >&2; exit 1 ;;
+          esac
+          version="$(node -p 'require("./muse-cli-gui-desktop/apps/desktop/src-tauri/tauri.conf.json").version')"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in tauri.conf.json ($version). Bump it, or tag $version." >&2
+            exit 1
+          fi
+
+  desktop-windows:
+    permissions:
+      contents: write
+    needs: guard
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      # The author cert lands in the store before Tauri builds, so Windows bundles
+      # ship signed WITH updater artifacts (no cert, no Windows updater feed entry).
+      - name: Import code-signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE)) { throw "WINDOWS_CERTIFICATE secret is missing." }
+          $pfx = Join-Path $env:RUNNER_TEMP "musecodeicon.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          try {
+            $secure = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure | Out-Null
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          # Which Node.js sidecar beforeBuildCommand bundles (apps/desktop/scripts/fetch-node.mjs).
+          MUSECODEICON_NODE_TARGET: x86_64-pc-windows-msvc
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # The folder holding src-tauri; the action resolves it from the repository root, not from
+          # the run step's working-directory.
+          projectPath: muse-cli-gui-desktop/apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "MuseCodeIcon ${{ github.ref_name }}"
+          releaseBody: "Bundles Node.js, so the only requirement is the Muse CLI with muse login (Muse for Windows natively, or inside WSL2). Unofficial community project, not affiliated with Meta. The Windows installer is self-signed with the author's certificate (untrusted root, so SmartScreen still warns: More info, then Run anyway). macOS builds are not Apple-notarized yet. On macOS 15 or later, first launch needs System Settings > Privacy & Security > Open Anyway (or run: xattr -dr com.apple.quarantine /Applications/MuseCodeIcon.app). On macOS 14 or earlier, right-click the app, then Open.\n\nWhy MuseCodeIcon: more features than any other Muse GUI - including Helicon, which has not shipped since v0.23.6: 30+ features no other Muse GUI has together: scheduled prompts, skill folders + automatic loading (reads prompts and loads the matching skill), MCP server manager, one-click review pass, terminal card, message edit + rollback, task modes, follow-up chips, read aloud, share links, syntax diagnostics, bare-path auto-attach, prompt history + templates, turn timeline, checkpoints + undo, queued message editing, file tree icon colors, session handoff, worktree manager, symbol mentions, usage forecasting, review fixes, bulk thread ops, and more."
+          releaseDraft: false
+          prerelease: false
+          retryAttempts: 3
+          # The in-app updater reads latest.json from each release; each platform job
+          # merges its own artifacts into it. Needs the TAURI_SIGNING_PRIVATE_KEY
+          # and TAURI_SIGNING_PRIVATE_KEY_PASSWORD repo secrets (the minisign key
+          # in ~/.tauri/musecodeicon.key and its password file).
+          includeUpdaterJson: true
+          # Signed in CI with the store cert (see the import step above); tauri.conf.json
+          # carries its thumbprint. Never --no-sign: unsigned builds get no updater entry.
+          args: --target x86_64-pc-windows-msvc
+      # A zip of the same runtime the installer lays down: exe, sidecar Node.js and resources. Unzip
+      # anywhere and run musecodeicon.exe, no install and no admin rights.
+      - name: Package and upload the Windows portable zip
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "$env:GITHUB_REF_NAME".TrimStart("v")
+          $release = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release"
+          # Stage first: a --target build does not always leave the sidecar as `node.exe` in the
+          # release folder, and the zip has to look exactly like an install (node.exe beside the exe).
+          $stage = "portable-stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $exe = Join-Path $release "musecodeicon.exe"
+          if (-not (Test-Path $exe)) { throw "Missing portable payload: $exe" }
+          Copy-Item $exe $stage
+          $node = Join-Path $release "node.exe"
+          if (-not (Test-Path $node)) {
+            $node = Get-ChildItem -Path $release -Filter "node*.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $node) {
+            # fetch-node.mjs leaves the sidecar under this name before Tauri copies it.
+            $node = Get-ChildItem -Path "apps/desktop/src-tauri/binaries" -Filter "node*x86_64-pc-windows-msvc*.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $node) { throw "Missing the Node.js sidecar in $release or apps/desktop/src-tauri/binaries" }
+          Copy-Item $node (Join-Path $stage "node.exe")
+          # Tauri reads bundle.resources from src-tauri/resources and does not copy them into the
+          # target folder, so that source tree is the one the bundle is actually built from.
+          $resources = Join-Path $release "resources"
+          if (-not (Test-Path $resources)) { $resources = "apps/desktop/src-tauri/resources" }
+          if (-not (Test-Path (Join-Path $resources "server.cjs"))) { throw "Missing portable payload: $resources/server.cjs" }
+          Copy-Item $resources $stage -Recurse
+          $zip = "MuseCodeIcon_${version}_x64-portable.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal -Force
+          gh release upload "$env:GITHUB_REF_NAME" $zip --clobber
+
+  # Frosted Glass edition, Windows: the same build with the frosted variant stamped
+  # (VITE_APP_VARIANT reaches the web build inside beforeBuildCommand) and the frosted
+  # Tauri config (product name + the main latest.json channel). The CLI build runs
+  # directly, not via tauri-action, so classic keeps owning latest.json merging; the
+  # manifests job rewrites latest.json to the frosted assets once every job is done.
+  desktop-windows-frosted:
+    permissions:
+      contents: write
+    needs: desktop-windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - name: Import code-signing certificate
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrEmpty($env:WINDOWS_CERTIFICATE)) { throw "WINDOWS_CERTIFICATE secret is missing." }
+          $pfx = Join-Path $env:RUNNER_TEMP "musecodeicon.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          try {
+            $secure = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+            Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $secure | Out-Null
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+          }
+      - name: Build the Frosted Glass variant
+        env:
+          MUSECODEICON_NODE_TARGET: x86_64-pc-windows-msvc
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_APP_VARIANT: frosted
+        run: npm --prefix apps/desktop run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.frosted.conf.json
+      - name: Rename and upload the Frosted Glass installer
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "$env:GITHUB_REF_NAME".TrimStart("v")
+          $nsis = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis"
+          $exe = Get-ChildItem -Path $nsis -Filter "*.exe" -File | Select-Object -First 1
+          if (-not $exe) { throw "Missing Frosted Glass NSIS bundle in $nsis" }
+          $newName = "MuseCodeIcon-FrostedGlass_${version}_x64-setup.exe"
+          $newPath = Join-Path $nsis $newName
+          Move-Item -LiteralPath $exe.FullName -Destination $newPath -Force
+          $uploads = @($newPath)
+          $sig = Get-ChildItem -Path $nsis -Filter "*.exe.sig" -File | Select-Object -First 1
+          if ($sig) {
+            $newSig = Join-Path $nsis "$newName.sig"
+            Move-Item -LiteralPath $sig.FullName -Destination $newSig -Force
+            $uploads += $newSig
+          }
+          gh release upload "$env:GITHUB_REF_NAME" $uploads --clobber
+      - name: Package and upload the Frosted Glass Windows portable zip
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "$env:GITHUB_REF_NAME".TrimStart("v")
+          $release = "apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release"
+          $stage = "portable-stage-frosted"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $exe = Join-Path $release "musecodeicon.exe"
+          if (-not (Test-Path $exe)) { throw "Missing portable payload: $exe" }
+          Copy-Item $exe $stage
+          $node = Join-Path $release "node.exe"
+          if (-not (Test-Path $node)) {
+            $node = Get-ChildItem -Path $release -Filter "node*.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $node) {
+            $node = Get-ChildItem -Path "apps/desktop/src-tauri/binaries" -Filter "node*x86_64-pc-windows-msvc*.exe" -File | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $node) { throw "Missing the Node.js sidecar in $release or apps/desktop/src-tauri/binaries" }
+          Copy-Item $node (Join-Path $stage "node.exe")
+          $resources = Join-Path $release "resources"
+          if (-not (Test-Path $resources)) { $resources = "apps/desktop/src-tauri/resources" }
+          if (-not (Test-Path (Join-Path $resources "server.cjs"))) { throw "Missing portable payload: $resources/server.cjs" }
+          Copy-Item $resources $stage -Recurse
+          $zip = "MuseCodeIcon-FrostedGlass_${version}_x64-portable.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip -CompressionLevel Optimal -Force
+          gh release upload "$env:GITHUB_REF_NAME" $zip --clobber
+
+  desktop-macos:
+    # The universal build compiles two architectures; a hung step should not burn the 6-hour default.
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    # After Windows, not beside it: all three jobs publish into the same release.
+    needs: desktop-windows
+    # macos-latest is arm64; the universal build adds the Intel half.
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          # universal-apple-darwin needs both halves installed; aarch64 is the runner default.
+          targets: x86_64-apple-darwin
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      # Apple signing is opt-in by secrets (docs/SIGNING.md): with none set, the job below is
+      # exactly today's ad-hoc flow. The check step sees the secrets; later steps only learn
+      # "configured" and, when configured, the values via $GITHUB_ENV — so an unconfigured
+      # run's environment is unchanged and Tauri never sees empty Apple variables.
+      - name: Check for Apple signing secrets
+        id: apple-signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Import Developer ID certificate for notarized signing
+        if: ${{ steps.apple-signing.outputs.configured == 'true' }}
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PW="$(openssl rand -base64 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/signing.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PW" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | sed 's/"//g')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep 'Developer ID Application' | head -n 1 | awk -F'"' '{print $2}')"
+          test -n "$IDENTITY"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
+          export APPLE_SIGNING_IDENTITY="$IDENTITY"
+          MACOS_CONF="apps/desktop/src-tauri/tauri.macos.conf.json" node -e '
+            const fs = require("fs");
+            const file = process.env.MACOS_CONF;
+            const conf = JSON.parse(fs.readFileSync(file, "utf8"));
+            conf.bundle.macOS.signingIdentity = process.env.APPLE_SIGNING_IDENTITY;
+            conf.bundle.macOS.hardenedRuntime = true;
+            fs.writeFileSync(file, JSON.stringify(conf, null, 2) + "\n");
+          '
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          # fetch-node.mjs lipos the two architectures into node-universal-apple-darwin.
+          MUSECODEICON_NODE_TARGET: universal-apple-darwin
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: muse-cli-gui-desktop/apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "MuseCodeIcon ${{ github.ref_name }}"
+          releaseBody: "Bundles Node.js, so the only requirement is the Muse CLI with muse login. Unofficial community project, not affiliated with Meta. macOS builds are not Apple-notarized yet. On macOS 15 or later, first launch needs System Settings > Privacy & Security > Open Anyway (or run: xattr -dr com.apple.quarantine /Applications/MuseCodeIcon.app). On macOS 14 or earlier, right-click the app, then Open.\n\nWhy MuseCodeIcon: more features than any other Muse GUI - including Helicon, which has not shipped since v0.23.6: 30+ features no other Muse GUI has together: scheduled prompts, skill folders + automatic loading (reads prompts and loads the matching skill), MCP server manager, one-click review pass, terminal card, message edit + rollback, task modes, follow-up chips, read aloud, share links, syntax diagnostics, bare-path auto-attach, prompt history + templates, turn timeline, checkpoints + undo, queued message editing, file tree icon colors, session handoff, worktree manager, symbol mentions, usage forecasting, review fixes, bulk thread ops, and more."
+          releaseDraft: false
+          prerelease: false
+          retryAttempts: 3
+          includeUpdaterJson: true
+          # One universal .dmg for Apple Silicon and Intel; the bundle targets come from
+          # tauri.macos.conf.json (app + dmg, ad-hoc signing).
+          args: --target universal-apple-darwin
+      # An ARM runner happily ships an arm64-only "universal" build if the Intel half ever
+      # drops (missing target, skipped lipo), and the smoke test below only exercises the
+      # ARM slice. So assert both slices exist in the app and its Node sidecar, then prove
+      # the Intel slice executes by running it under Rosetta. Before any upload, so a
+      # regression fails the run instead of shipping a half-universal release.
+      - name: Verify the Intel half of the universal build
+        shell: bash
+        # Rosetta install plus lipo checks; 15 minutes cancelled this step on two releases.
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::No .app bundle to verify" >&2; exit 1; }
+          for f in "$app/Contents/MacOS/musecodeicon" "$app/Contents/MacOS/node"; do
+            [ -f "$f" ] || { echo "::error::Missing $f" >&2; exit 1; }
+            archs="$(lipo -archs "$f")"
+            echo "$f: $archs"
+            case "$archs" in
+              *x86_64*arm64*|*arm64*x86_64*) ;;
+              *) echo "::error::$f is not universal ($archs)" >&2; exit 1 ;;
+            esac
+          done
+          sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 "$app/Contents/MacOS/node" --version
+      # A zip of the .app itself, for people who want the app in ~/Applications without mounting a
+      # disk image. ditto keeps the bundle's symlinks, permissions and signature intact.
+      - name: Package and upload the macOS zip
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::Missing the macOS .app bundle" >&2; exit 1; }
+          zip="MuseCodeIcon_${version}_universal-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+      # "Released" has to mean more than "compiled": start the bundle and ask it for its UI. The app
+      # boots its own server in a thread and writes the port to its data dir before the window loads,
+      # so this proves the sidecar Node.js, resources and frontend inside the .app all resolve.
+      - name: Smoke test - launch the macOS bundle and check it serves its UI
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::No .app bundle to test" >&2; exit 1; }
+          data="$HOME/Library/Application Support/com.musecodeicon.desktop"
+          logs="$HOME/Library/Logs/com.musecodeicon.desktop"
+          rm -rf "$data" "$logs"
+          "$app/Contents/MacOS/musecodeicon" > app.log 2>&1 &
+          pid=$!
+          page="$(mktemp)"
+          ok=0
+          port=""
+          for _ in $(seq 1 90); do
+            if [ -f "$data/server-port" ]; then
+              port="$(tr -dc 0-9 < "$data/server-port")"
+              if [ -n "$port" ] && curl -fsS --max-time 2 "http://127.0.0.1:$port/" -o "$page"; then ok=1; break; fi
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ok" != 1 ] || ! grep -qi '<title>MuseCodeIcon' "$page"; then
+            echo "::error::The macOS bundle never served its UI" >&2
+            echo '--- app.log' ; cat app.log || true
+            echo '--- server.log' ; cat "$logs/server.log" 2>/dev/null || true
+            exit 1
+          fi
+          echo "macOS bundle served its UI on 127.0.0.1:$port"
+
+  # Frosted Glass edition, macOS: universal build of the frosted variant, renamed to
+  # the FrostedGlass asset names and uploaded beside classic (see the Windows frosted
+  # job for why the CLI builds directly). The Intel-half verification and smoke test
+  # run again here: a fresh workspace holds only this edition's bundle.
+  desktop-macos-frosted:
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    needs: desktop-macos
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - name: Check for Apple signing secrets
+        id: apple-signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Import Developer ID certificate for notarized signing
+        if: ${{ steps.apple-signing.outputs.configured == 'true' }}
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PW="$(openssl rand -base64 24)"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/signing.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PW" "$KEYCHAIN_PATH" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(security list-keychains -d user | sed 's/"//g')
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep 'Developer ID Application' | head -n 1 | awk -F'"' '{print $2}')"
+          test -n "$IDENTITY"
+          {
+            echo "APPLE_SIGNING_IDENTITY=$IDENTITY"
+            echo "APPLE_ID=$APPLE_ID"
+            echo "APPLE_PASSWORD=$APPLE_PASSWORD"
+            echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
+          } >> "$GITHUB_ENV"
+          export APPLE_SIGNING_IDENTITY="$IDENTITY"
+          MACOS_CONF="apps/desktop/src-tauri/tauri.macos.conf.json" node -e '
+            const fs = require("fs");
+            const file = process.env.MACOS_CONF;
+            const conf = JSON.parse(fs.readFileSync(file, "utf8"));
+            conf.bundle.macOS.signingIdentity = process.env.APPLE_SIGNING_IDENTITY;
+            conf.bundle.macOS.hardenedRuntime = true;
+            fs.writeFileSync(file, JSON.stringify(conf, null, 2) + "\n");
+          '
+      - name: Build the Frosted Glass variant
+        env:
+          MUSECODEICON_NODE_TARGET: universal-apple-darwin
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_APP_VARIANT: frosted
+        run: npm --prefix apps/desktop run tauri -- build --target universal-apple-darwin --config src-tauri/tauri.frosted.conf.json
+      - name: Verify the Intel half of the universal build
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::No .app bundle to verify" >&2; exit 1; }
+          for f in "$app/Contents/MacOS/musecodeicon" "$app/Contents/MacOS/node"; do
+            [ -f "$f" ] || { echo "::error::Missing $f" >&2; exit 1; }
+            archs="$(lipo -archs "$f")"
+            echo "$f: $archs"
+            case "$archs" in
+              *x86_64*arm64*|*arm64*x86_64*) ;;
+              *) echo "::error::$f is not universal ($archs)" >&2; exit 1 ;;
+            esac
+          done
+          sudo softwareupdate --install-rosetta --agree-to-license
+          arch -x86_64 "$app/Contents/MacOS/node" --version
+      - name: Rename and upload the Frosted Glass updater bundle and dmg
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          bundle="apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle"
+          uploads=()
+          tar="$(find "$bundle/macos" -maxdepth 1 -name '*.app.tar.gz' -type f | head -1)"
+          [ -n "$tar" ] && [ -f "$tar" ] || { echo "::error::Missing the Frosted Glass updater bundle" >&2; exit 1; }
+          new_tar="$bundle/macos/MuseCodeIcon-FrostedGlass_universal.app.tar.gz"
+          if [ -f "$tar.sig" ]; then mv "$tar.sig" "$new_tar.sig"; uploads+=("$new_tar.sig"); fi
+          mv "$tar" "$new_tar"; uploads+=("$new_tar")
+          dmg="$(find "$bundle/dmg" -maxdepth 1 -name '*.dmg' -type f | head -1)"
+          [ -n "$dmg" ] && [ -f "$dmg" ] || { echo "::error::Missing the Frosted Glass dmg" >&2; exit 1; }
+          new_dmg="$bundle/dmg/MuseCodeIcon-FrostedGlass_${version}_universal.dmg"
+          mv "$dmg" "$new_dmg"; uploads+=("$new_dmg")
+          gh release upload "$GITHUB_REF_NAME" "${uploads[@]}" --clobber
+      - name: Package and upload the Frosted Glass macOS zip
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::Missing the Frosted Glass .app bundle" >&2; exit 1; }
+          zip="MuseCodeIcon-FrostedGlass_${version}_universal-macos.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+      - name: Smoke test - launch the Frosted Glass bundle and check it serves its UI
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          app="$(find apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' -type d | head -1)"
+          [ -n "$app" ] && [ -d "$app" ] || { echo "::error::No .app bundle to test" >&2; exit 1; }
+          data="$HOME/Library/Application Support/com.musecodeicon.desktop"
+          logs="$HOME/Library/Logs/com.musecodeicon.desktop"
+          rm -rf "$data" "$logs"
+          "$app/Contents/MacOS/musecodeicon" > app.log 2>&1 &
+          pid=$!
+          page="$(mktemp)"
+          ok=0
+          port=""
+          for _ in $(seq 1 90); do
+            if [ -f "$data/server-port" ]; then
+              port="$(tr -dc 0-9 < "$data/server-port")"
+              if [ -n "$port" ] && curl -fsS --max-time 2 "http://127.0.0.1:$port/" -o "$page"; then ok=1; break; fi
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ok" != 1 ] || ! grep -qi '<title>MuseCodeIcon' "$page"; then
+            echo "::error::The Frosted Glass bundle never served its UI" >&2
+            echo '--- app.log' ; cat app.log || true
+            echo '--- server.log' ; cat "$logs/server.log" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Frosted Glass bundle served its UI on 127.0.0.1:$port"
+
+  desktop-linux:
+    permissions:
+      contents: write
+    # After Windows, which creates the release, but not after macOS: a macOS-only failure must not
+    # skip the Linux bundle. Windows has already made the release by then, so neither job races to
+    # create it.
+    needs: desktop-windows
+    # 22.04 keeps the glibc baseline low enough for every supported distro.
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri Linux dependencies
+        # squashfs-tools is what the AppImage bundle is packed with; the rest is Tauri's documented
+        # Debian list for WebKitGTK 4.1.
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file zip xvfb dbus-x11 libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev squashfs-tools
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
+        env:
+          # Linux packages install to /usr/bin, so the sidecar is named musecodeicon-node-<triple>
+          # there; tauri.linux.conf.json points externalBin at that name.
+          MUSECODEICON_NODE_TARGET: x86_64-unknown-linux-gnu
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: muse-cli-gui-desktop/apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: "MuseCodeIcon ${{ github.ref_name }}"
+          releaseBody: "Bundles Node.js, so the only requirement is the Muse CLI with muse login. Unofficial community project, not affiliated with Meta. Linux x86_64 bundle (AppImage / .deb / .rpm).\n\nWhy MuseCodeIcon: more features than any other Muse GUI - including Helicon, which has not shipped since v0.23.6: 30+ features no other Muse GUI has together: scheduled prompts, skill folders + automatic loading (reads prompts and loads the matching skill), MCP server manager, one-click review pass, terminal card, message edit + rollback, task modes, follow-up chips, read aloud, share links, syntax diagnostics, bare-path auto-attach, prompt history + templates, turn timeline, checkpoints + undo, queued message editing, file tree icon colors, session handoff, worktree manager, symbol mentions, usage forecasting, review fixes, bulk thread ops, and more."
+          releaseDraft: false
+          prerelease: false
+          retryAttempts: 3
+          includeUpdaterJson: true
+          # Bundle targets come from tauri.linux.conf.json (appimage, deb, rpm).
+          args: --target x86_64-unknown-linux-gnu
+      # The AppImage inside a zip, for people who would rather unpack one archive than chmod a
+      # download. The bare AppImage stays on the release too.
+      - name: Package and upload the Linux portable zip
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          appimage_dir="apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage"
+          appimage="$(find "$appimage_dir" -maxdepth 1 -name '*.AppImage' -type f | head -1)"
+          [ -n "$appimage" ] && [ -f "$appimage" ] || { echo "::error::Missing the Linux AppImage" >&2; exit 1; }
+          zip="MuseCodeIcon_${version}_amd64-linux-portable.zip"
+          cd "$appimage_dir"
+          zip -j "$GITHUB_WORKSPACE/muse-cli-gui-desktop/$zip" "$(basename "$appimage")"
+          cd "$GITHUB_WORKSPACE/muse-cli-gui-desktop"
+          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+      # The same proof on Linux: unpack the AppImage (no FUSE in CI), start it on a virtual display and
+      # fetch the UI from the port its server publishes. WebKitGTK needs the compositing and sandbox
+      # switches off to draw on Xvfb.
+      - name: Smoke test - launch the Linux bundle and check it serves its UI
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          appimage_dir="apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage"
+          appimage="$(find "$appimage_dir" -maxdepth 1 -name '*.AppImage' -type f | head -1)"
+          [ -n "$appimage" ] && [ -f "$appimage" ] || { echo "::error::No AppImage to test" >&2; exit 1; }
+          work="$(mktemp -d)"
+          cp "$appimage" "$work/app.AppImage"
+          cd "$work"
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract > /dev/null
+          export XDG_DATA_HOME="$work/xdg-data"
+          export XDG_CACHE_HOME="$work/xdg-cache"
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          export WEBKIT_FORCE_SANDBOX=0
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- ./squashfs-root/AppRun > app.log 2>&1 &
+          pid=$!
+          data="$work/xdg-data/com.musecodeicon.desktop"
+          page="$work/page.html"
+          ok=0
+          port=""
+          for _ in $(seq 1 90); do
+            if [ -f "$data/server-port" ]; then
+              port="$(tr -dc 0-9 < "$data/server-port")"
+              if [ -n "$port" ] && curl -fsS --max-time 2 "http://127.0.0.1:$port/" -o "$page"; then ok=1; break; fi
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ok" != 1 ] || ! grep -qi '<title>MuseCodeIcon' "$page"; then
+            echo "::error::The Linux bundle never served its UI" >&2
+            echo '--- app.log' ; cat app.log || true
+            echo '--- server.log' ; cat "$data/logs/server.log" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Linux bundle served its UI on 127.0.0.1:$port"
+
+  # Frosted Glass edition, Linux: same pattern as the other frosted jobs — CLI build
+  # with the frosted variant + config, assets renamed to the FrostedGlass names.
+  desktop-linux-frosted:
+    permissions:
+      contents: write
+    needs: desktop-linux
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri Linux dependencies
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file zip xvfb dbus-x11 libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev squashfs-tools
+      - run: npm ci
+      - run: npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - name: Build the Frosted Glass variant
+        env:
+          MUSECODEICON_NODE_TARGET: x86_64-unknown-linux-gnu
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VITE_APP_VARIANT: frosted
+        run: npm --prefix apps/desktop run tauri -- build --target x86_64-unknown-linux-gnu --config src-tauri/tauri.frosted.conf.json
+      - name: Rename and upload the Frosted Glass Linux bundles
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          base="apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle"
+          uploads=()
+          rename_upload() {
+            src="$1"; dst="$2"
+            [ -n "$src" ] && [ -f "$src" ] || { echo "::error::Missing Frosted Glass bundle: $src" >&2; exit 1; }
+            if [ -f "$src.sig" ]; then mv "$src.sig" "$dst.sig"; uploads+=("$dst.sig"); fi
+            mv "$src" "$dst"; uploads+=("$dst")
+          }
+          appimage="$(find "$base/appimage" -maxdepth 1 -name '*.AppImage' -type f | head -1)"
+          rename_upload "$appimage" "$base/appimage/MuseCodeIcon-FrostedGlass_${version}_amd64.AppImage"
+          deb="$(find "$base/deb" -maxdepth 1 -name '*.deb' -type f | head -1)"
+          rename_upload "$deb" "$base/deb/MuseCodeIcon-FrostedGlass_${version}_amd64.deb"
+          rpm="$(find "$base/rpm" -maxdepth 1 -name '*.rpm' -type f | head -1)"
+          rename_upload "$rpm" "$base/rpm/MuseCodeIcon-FrostedGlass-${version}-1.x86_64.rpm"
+          gh release upload "$GITHUB_REF_NAME" "${uploads[@]}" --clobber
+      - name: Package and upload the Frosted Glass Linux portable zip
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          appimage_dir="apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage"
+          appimage="$(find "$appimage_dir" -maxdepth 1 -name '*.AppImage' -type f | head -1)"
+          [ -n "$appimage" ] && [ -f "$appimage" ] || { echo "::error::Missing the Frosted Glass AppImage" >&2; exit 1; }
+          zip="MuseCodeIcon-FrostedGlass_${version}_amd64-linux-portable.zip"
+          cd "$appimage_dir"
+          zip -j "$GITHUB_WORKSPACE/muse-cli-gui-desktop/$zip" "$(basename "$appimage")"
+          cd "$GITHUB_WORKSPACE/muse-cli-gui-desktop"
+          gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+      - name: Smoke test - launch the Frosted Glass bundle and check it serves its UI
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          appimage_dir="apps/desktop/src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage"
+          appimage="$(find "$appimage_dir" -maxdepth 1 -name '*.AppImage' -type f | head -1)"
+          [ -n "$appimage" ] && [ -f "$appimage" ] || { echo "::error::No Frosted Glass AppImage to test" >&2; exit 1; }
+          work="$(mktemp -d)"
+          cp "$appimage" "$work/app.AppImage"
+          cd "$work"
+          chmod +x app.AppImage
+          ./app.AppImage --appimage-extract > /dev/null
+          export XDG_DATA_HOME="$work/xdg-data"
+          export XDG_CACHE_HOME="$work/xdg-cache"
+          export WEBKIT_DISABLE_COMPOSITING_MODE=1
+          export WEBKIT_DISABLE_DMABUF_RENDERER=1
+          export WEBKIT_FORCE_SANDBOX=0
+          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- ./squashfs-root/AppRun > app.log 2>&1 &
+          pid=$!
+          data="$work/xdg-data/com.musecodeicon.desktop"
+          page="$work/page.html"
+          ok=0
+          port=""
+          for _ in $(seq 1 90); do
+            if [ -f "$data/server-port" ]; then
+              port="$(tr -dc 0-9 < "$data/server-port")"
+              if [ -n "$port" ] && curl -fsS --max-time 2 "http://127.0.0.1:$port/" -o "$page"; then ok=1; break; fi
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          if [ "$ok" != 1 ] || ! grep -qi '<title>MuseCodeIcon' "$page"; then
+            echo "::error::The Frosted Glass bundle never served its UI" >&2
+            echo '--- app.log' ; cat app.log || true
+            echo '--- server.log' ; cat "$data/logs/server.log" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Frosted Glass bundle served its UI on 127.0.0.1:$port"
+
+  # Split the updater channels for the dual-edition release: the classic jobs merged
+  # their artifacts into latest.json; this job rewrites latest.json to the Frosted
+  # Glass assets (the main channel every pre-split install polls) and publishes the
+  # classic manifest unchanged as latest-classic.json (the classic edition's channel).
+  manifests:
+    permissions:
+      contents: write
+    needs: [desktop-windows-frosted, desktop-macos-frosted, desktop-linux-frosted]
+    if: ${{ needs.desktop-windows-frosted.result == 'success' && needs.desktop-macos-frosted.result == 'success' && needs.desktop-linux-frosted.result == 'success' }}
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - name: Download the classic manifest and Frosted Glass signatures
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-work/classic release-work/frosted release-work/out
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir release-work/classic
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern 'MuseCodeIcon-FrostedGlass_*.sig' --pattern 'MuseCodeIcon-FrostedGlass-*.sig' --dir release-work/frosted
+          ls -la release-work/classic release-work/frosted
+      - run: node scripts/check-updater-channels.mjs
+      - name: Build the dual-edition manifests
+        run: node scripts/build-release-manifests.mjs --classic release-work/classic/latest.json --assets-dir release-work/frosted --out-dir release-work/out --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+      - name: Publish latest.json (Frosted Glass) and latest-classic.json (Classic)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" release-work/out/latest.json release-work/out/latest-classic.json --clobber
+
+  # One SHA256SUMS per release, so copies of the installers on mirror sites can be checked against it.
+  checksums:
+    permissions:
+      contents: write
+    needs: [desktop-windows, desktop-macos, desktop-linux, desktop-windows-frosted, desktop-macos-frosted, desktop-linux-frosted]
+    # Only when every installer made it; a partial list is worse than none.
+    if: ${{ needs.desktop-windows.result == 'success' && needs.desktop-macos.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows-frosted.result == 'success' && needs.desktop-macos-frosted.result == 'success' && needs.desktop-linux-frosted.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Publish SHA256SUMS
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          # gh infers nothing from a temp dir, so the repository is passed explicitly.
+          installers=('MuseCodeIcon_*_x64-setup.exe' 'MuseCodeIcon_*_universal.dmg' 'MuseCodeIcon_*_amd64.AppImage' 'MuseCodeIcon_*_amd64.deb' 'MuseCodeIcon-*.x86_64.rpm' 'MuseCodeIcon_universal.app.tar.gz' 'MuseCodeIcon_*_x64-portable.zip' 'MuseCodeIcon_*_universal-macos.zip' 'MuseCodeIcon_*_amd64-linux-portable.zip' 'MuseCodeIcon-FrostedGlass_*_x64-setup.exe' 'MuseCodeIcon-FrostedGlass_*_universal.dmg' 'MuseCodeIcon-FrostedGlass_*_amd64.AppImage' 'MuseCodeIcon-FrostedGlass_*_amd64.deb' 'MuseCodeIcon-FrostedGlass-*.x86_64.rpm' 'MuseCodeIcon-FrostedGlass_universal.app.tar.gz' 'MuseCodeIcon-FrostedGlass_*_x64-portable.zip' 'MuseCodeIcon-FrostedGlass_*_universal-macos.zip' 'MuseCodeIcon-FrostedGlass_*_amd64-linux-portable.zip')
+          for pattern in "${installers[@]}"; do
+            # A pattern that matches nothing exits non-zero; report which installer is missing instead.
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$pattern" || true
+            compgen -G "$pattern" > /dev/null || { echo "::error::Missing release asset: $pattern" >&2; exit 1; }
+          done
+          shopt -s nullglob
+          # Matches both spellings: Tauri names the installers with an underscore, but the rpm
+          # `MuseCodeIcon-<version>-1.x86_64.rpm` with a hyphen, so `MuseCodeIcon_*` silently left it out
+          # of every sums file until v3.3.2. Nothing else in this folder starts with the prefix.
+          sha256sum MuseCodeIcon* > SHA256SUMS
+          cat SHA256SUMS
+          # Verify before publishing: every installer downloaded above must have a line, and every
+          # line must match its file. A sums file that silently omits an asset is worse than none,
+          # which is how the rpm went missing from v3.3.2.
+          for pattern in "${installers[@]}"; do
+            for file in $pattern; do
+              # sha256sum writes two spaces before the name on Linux and '*name' in binary mode.
+              grep -qE "[ *]${file//./\\.}$" SHA256SUMS || { echo "::error::SHA256SUMS is missing $file" >&2; exit 1; }
+            done
+          done
+          entries=$(wc -l < SHA256SUMS)
+          files=$(ls -1 MuseCodeIcon* | wc -l)
+          if [ "$entries" -ne "$files" ]; then
+            echo "::error::SHA256SUMS has $entries lines for $files files" >&2
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" SHA256SUMS --clobber
+
+  # The release body starts as boilerplate; this prepends the version's own changelog entry
+  # (the same notes the app shows in-app) so the releases page tells what changed.
+  notes:
+    permissions:
+      contents: write
+    needs: [desktop-windows, desktop-macos, desktop-linux, desktop-windows-frosted, desktop-macos-frosted, desktop-linux-frosted]
+    if: ${{ needs.desktop-windows.result == 'success' && needs.desktop-macos.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows-frosted.result == 'success' && needs.desktop-macos-frosted.result == 'success' && needs.desktop-linux-frosted.result == 'success' }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepend changelog notes to the release
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          entry="$(node -e '
+            const fs = require("fs");
+            const src = fs.readFileSync("muse-cli-gui-desktop/packages/ui/src/model/changelog.generated.ts", "utf8");
+            const re = /"version":\s*"([^"]+)"\s*,\s*"body":\s*("(?:[^"\\]|\\.)*")/g;
+            let m;
+            while ((m = re.exec(src))) {
+              if (m[1] === process.argv[1]) {
+                process.stdout.write(JSON.parse(m[2]));
+                process.exit(0);
+              }
+            }
+            process.exit(1);
+          ' "$version")"
+          marker="## What's new in $version"
+          body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
+          if [[ "$body" == *"$marker"* ]]; then
+            echo "Notes already present."
+            exit 0
+          fi
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          { echo "$marker"; echo; echo "$entry"; echo; echo "---"; echo; printf '%s\n' "$body"; } > "$work/notes.md"
+          gh release edit "$RELEASE_TAG" --notes-file "$work/notes.md"
+

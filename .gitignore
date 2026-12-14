@@ -1,0 +1,15 @@
+node_modules/
+*.log
+browse.exe
+browse.exe.old-b9011d62
+.muse-api-key
+api-runs/
+setup.log
+.setup-warnings.txt
+.setup-error.txt
+.setup-warned-node
+.setup-opencode-restart
+generated_images/
+# Runtime state that must never be committed (browse relay token lives here)
+.local/
+

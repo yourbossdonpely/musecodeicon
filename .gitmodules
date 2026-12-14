@@ -1,0 +1,3 @@
+[submodule "muse-cli-gui-desktop"]
+	path = muse-cli-gui-desktop
+	url = https://github.com/yourbossdonpely/musecodeicon-source.git

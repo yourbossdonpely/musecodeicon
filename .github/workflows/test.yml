@@ -1,0 +1,100 @@
+name: Tests
+
+# Until this existed, the only workflow was release.yml: it builds installers on a `v*` tag and
+# runs no tests, so a regression could reach main and only surface when someone ran a suite by
+# hand. This runs them on every push and pull request instead.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push supersedes an in-flight run for the same branch.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          # .nvmrc pins 22; `engines` requires >=22.
+          node-version-file: muse-cli-gui-desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - name: Install
+        run: npm ci
+      # Each workspace's `test` script builds first, so this covers the TypeScript too.
+      - name: Test every workspace
+        run: npm test
+
+  # The Tauri shell's own tests are Rust unit tests (worktree parsing, path
+  # mapping, server-resource resolution). Until this job existed they ran
+  # nowhere in CI: release.yml only compiled the crate on a tag.
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop/apps/desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          # .nvmrc pins 22; `engines` requires >=22.
+          node-version-file: muse-cli-gui-desktop/.nvmrc
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: muse-cli-gui-desktop/apps/desktop/src-tauri
+      # tauri.conf's externalBin names binaries/node-<triple>, checked by the build script even for
+      # `cargo test`. release.yml gets it from beforeBuildCommand; this job has to fetch it itself.
+      - uses: actions/cache@v4
+        with:
+          path: muse-cli-gui-desktop/apps/desktop/.cache/node
+          key: node-sidecar-${{ hashFiles('muse-cli-gui-desktop/apps/desktop/scripts/fetch-node.mjs') }}
+      - name: Fetch the bundled Node sidecar
+        working-directory: muse-cli-gui-desktop
+        run: node apps/desktop/scripts/fetch-node.mjs
+      # tauri.conf's bundle.resources points at src-tauri/resources, which is gitignored build output.
+      # The crate's build script refuses to compile without resources/server.cjs, so the same
+      # bundling release.yml's beforeBuildCommand does has to happen here before `cargo test`.
+      - name: Install
+        working-directory: muse-cli-gui-desktop
+        run: npm ci
+      - name: Build the workspaces and bundle the desktop resources
+        working-directory: muse-cli-gui-desktop
+        run: |
+          npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server --workspace @musecodeicon/web
+          npm run bundle:server --workspace musecodeicon-desktop
+      - name: Test the Tauri shell
+        run: cargo test --locked
