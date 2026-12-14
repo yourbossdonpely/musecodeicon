@@ -23,7 +23,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -175,7 +175,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -284,7 +284,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -470,7 +470,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -646,7 +646,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -763,7 +763,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -886,7 +886,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -976,7 +976,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -1018,4 +1018,5 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           { echo "$marker"; echo; echo "$entry"; echo; echo "---"; echo; printf '%s\n' "$body"; } > "$work/notes.md"
           gh release edit "$RELEASE_TAG" --notes-file "$work/notes.md"
+
 

@@ -25,7 +25,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - name: Resolve the private source commit
         id: source-submodule
         shell: bash
-        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | cut -d' ' -f3)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
       - name: Check out the private source (submodule)
         uses: actions/checkout@v4
         with:
@@ -98,3 +98,4 @@ jobs:
           npm run bundle:server --workspace musecodeicon-desktop
       - name: Test the Tauri shell
         run: cargo test --locked
+
