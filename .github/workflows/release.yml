@@ -890,8 +890,11 @@ jobs:
   manifests:
     permissions:
       contents: write
-    needs: [desktop-windows-frosted, desktop-macos-frosted, desktop-linux-frosted]
-    if: ${{ needs.desktop-windows-frosted.result == 'success' && needs.desktop-macos-frosted.result == 'success' && needs.desktop-linux-frosted.result == 'success' }}
+    # All six desktop jobs first: the Classic manifest this job downloads is
+    # merged incrementally by the Classic jobs, so running earlier reads a
+    # partial manifest (run 49578268526: no rpm platform yet, hard fail).
+    needs: [desktop-windows, desktop-macos, desktop-linux, desktop-windows-frosted, desktop-macos-frosted, desktop-linux-frosted]
+    if: ${{ needs.desktop-windows.result == 'success' && needs.desktop-macos.result == 'success' && needs.desktop-linux.result == 'success' && needs.desktop-windows-frosted.result == 'success' && needs.desktop-macos-frosted.result == 'success' && needs.desktop-linux-frosted.result == 'success' }}
     runs-on: ubuntu-22.04
     defaults:
       run:
