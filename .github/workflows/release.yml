@@ -50,7 +50,7 @@ jobs:
   desktop-windows:
     permissions:
       contents: write
-    needs: guard
+    needs: desktop-windows-frosted
     runs-on: windows-latest
     defaults:
       run:
@@ -162,12 +162,13 @@ jobs:
   # Frosted Glass edition, Windows: the same build with the frosted variant stamped
   # (VITE_APP_VARIANT reaches the web build inside beforeBuildCommand) and the frosted
   # Tauri config (product name + the main latest.json channel). The CLI build runs
-  # directly, not via tauri-action, so classic keeps owning latest.json merging; the
-  # manifests job rewrites latest.json to the frosted assets once every job is done.
+  # directly, not via tauri-action. Frosted Glass goes first and creates the release;
+  # classic's tauri-action merges into latest.json afterwards, and the manifests job
+  # rewrites latest.json back to the frosted assets once every job is done.
   desktop-windows-frosted:
     permissions:
       contents: write
-    needs: desktop-windows
+    needs: guard
     runs-on: windows-latest
     defaults:
       run:
@@ -218,6 +219,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           VITE_APP_VARIANT: frosted
         run: npm --prefix apps/desktop run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.frosted.conf.json
+      - name: Create the release (Frosted Glass first)
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --title "MuseCodeIcon $env:GITHUB_REF_NAME" --notes "Release $env:GITHUB_REF_NAME"
+          }
       - name: Rename and upload the Frosted Glass installer
         shell: pwsh
         env:
@@ -275,8 +285,8 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-    # After Windows, not beside it: all three jobs publish into the same release.
-    needs: desktop-windows
+    # After Frosted Glass macOS, not beside it: all jobs publish into the same release (Frosted first).
+    needs: desktop-macos-frosted
     # macos-latest is arm64; the universal build adds the Intel half.
     runs-on: macos-latest
     defaults:
@@ -464,7 +474,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-    needs: desktop-macos
+    needs: desktop-windows-frosted
     runs-on: macos-latest
     defaults:
       run:
@@ -637,10 +647,8 @@ jobs:
   desktop-linux:
     permissions:
       contents: write
-    # After Windows, which creates the release, but not after macOS: a macOS-only failure must not
-    # skip the Linux bundle. Windows has already made the release by then, so neither job races to
-    # create it.
-    needs: desktop-windows
+    # After Linux Frosted Glass (Frosted first): it publishes into the same release without racing to create it.
+    needs: desktop-linux-frosted
     # 22.04 keeps the glibc baseline low enough for every supported distro.
     runs-on: ubuntu-22.04
     defaults:
@@ -759,7 +767,7 @@ jobs:
   desktop-linux-frosted:
     permissions:
       contents: write
-    needs: desktop-linux
+    needs: desktop-windows-frosted
     runs-on: ubuntu-22.04
     defaults:
       run:
