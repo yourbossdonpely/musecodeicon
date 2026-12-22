@@ -282,7 +282,9 @@ jobs:
 
   desktop-macos:
     # The universal build compiles two architectures; a hung step should not burn the 6-hour default.
-    timeout-minutes: 60
+    # The budget includes queue time, and macOS runners are scarce: 60 minutes cancelled this job
+    # three times on v6.1.0 while it waited. 180 gives the queue room without inviting real hangs.
+    timeout-minutes: 180
     permissions:
       contents: write
     # After Frosted Glass macOS, not beside it: all jobs publish into the same release (Frosted first).
@@ -471,7 +473,8 @@ jobs:
   # job for why the CLI builds directly). The Intel-half verification and smoke test
   # run again here: a fresh workspace holds only this edition's bundle.
   desktop-macos-frosted:
-    timeout-minutes: 60
+    # Queue-inclusive like its sibling: macOS runners are scarce (see desktop-macos above).
+    timeout-minutes: 180
     permissions:
       contents: write
     needs: desktop-windows-frosted
