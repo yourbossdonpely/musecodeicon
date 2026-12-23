@@ -101,4 +101,72 @@ jobs:
       - name: Test the Tauri shell
         run: cargo test --locked
 
+  # Three specs against the real desktop window (launch, settings, new
+  # thread) over tauri-driver + WebdriverIO. Windows only in v1: it is the
+  # main platform and the only one with a provisioned webview driver here.
+  gui-smoke:
+    runs-on: windows-latest
+    # Cold-cache debug builds take most of this; warm runs finish in ~5.
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: muse-cli-gui-desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: muse-cli-gui-desktop/apps/desktop/src-tauri
+      - name: Cache tauri-driver
+        id: cache-driver
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: tauri-driver-2.2.0-windows
+      - name: Install tauri-driver
+        if: steps.cache-driver.outputs.cache-hit != 'true'
+        run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Add tauri-driver to PATH
+        shell: bash
+        run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Install
+        run: npm ci
+      - name: Build the workspaces the bundle needs
+        run: |
+          npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - name: Install the smoke harness
+        working-directory: muse-cli-gui-desktop/apps/desktop/e2e
+        run: npm ci
+      - name: Fetch the matching Edge driver
+        working-directory: muse-cli-gui-desktop/apps/desktop/e2e
+        run: node fetch-driver.mjs
+      - name: Drive the debug window
+        working-directory: muse-cli-gui-desktop/apps/desktop/e2e
+        run: npm test
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-screenshots
+          path: muse-cli-gui-desktop/apps/desktop/e2e/screenshots
+          if-no-files-found: ignore
+
 
