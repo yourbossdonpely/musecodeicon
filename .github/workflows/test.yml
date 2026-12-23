@@ -158,8 +158,24 @@ jobs:
       - name: Fetch the matching Edge driver
         working-directory: muse-cli-gui-desktop/apps/desktop/e2e
         run: node fetch-driver.mjs
+      - name: Build the debug binary
+        run: npm --prefix apps/desktop run tauri -- build --debug --no-bundle
+      - name: Prove the binary survives launch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "apps/desktop/src-tauri/target/debug/musecodeicon.exe"
+          if (-not (Test-Path $exe)) { throw "debug binary missing after build" }
+          & "$env:GITHUB_WORKSPACE/muse-cli-gui-desktop/apps/desktop/e2e/driver/msedgedriver.exe" --version
+          $p = Start-Process $exe -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "debug binary exits immediately (code $($p.ExitCode))" }
+          "binary alive after 15s."
+          Stop-Process -Id $p.Id -Force
       - name: Drive the debug window
         working-directory: muse-cli-gui-desktop/apps/desktop/e2e
+        env:
+          E2E_SKIP_BUILD: "1"
         run: npm test
       - name: Upload failure screenshots
         if: failure()
