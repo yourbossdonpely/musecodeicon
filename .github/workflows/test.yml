@@ -168,5 +168,12 @@ jobs:
           name: gui-smoke-screenshots
           path: muse-cli-gui-desktop/apps/desktop/e2e/screenshots
           if-no-files-found: ignore
+      - name: Upload the driver log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-driver-log
+          path: muse-cli-gui-desktop/apps/desktop/e2e/driver.log
+          if-no-files-found: ignore
 
 
