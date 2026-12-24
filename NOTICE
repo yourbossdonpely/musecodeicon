@@ -7,26 +7,17 @@ MuseCodeIcon was created by Don PELY. Anyone who copies, redistributes
 or modifies this program — in whole or in part, in source or binary
 form — must:
 
-1. Keep the copyright notice ("Copyright (C) 2026 Don PELY") and the
-   full text of the GNU General Public License version 3 intact in
-   every copy or derivative.
+1. Keep the copyright notice ("Copyright (C) 2026 Don PELY"), this
+   NOTICE file, and the full text of the Apache License version 2.0
+   intact in every copy or derivative.
 2. Attribute the original work to Don PELY wherever the program or a
    derivative work is presented, published or distributed.
 3. Mark every modified file as changed, with the date of the change,
    so modifications are not mistaken for the original work.
-4. Distribute any derivative only under the GNU General Public
-   License version 3, together with its complete corresponding
-   source code.
 
 The name "MuseCodeIcon" and the name Don PELY must not be used to
 imply endorsement of any derivative work.
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License as published by
-the Free Software Foundation, version 3 of the License. This program
-is distributed in the hope that it will be useful, but WITHOUT ANY
-WARRANTY; without even the implied warranty of MERCHANTABILITY or
-FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
-for more details. You should have received a copy of the GNU General
-Public License along with this program. If not, see
-<https://www.gnu.org/licenses/>.
+This program is licensed under the Apache License, Version 2.0. You
+may obtain a copy of the License at
+http://www.apache.org/licenses/LICENSE-2.0

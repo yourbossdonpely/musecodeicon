@@ -4,7 +4,7 @@
 
 # MuseCodeIcon by Don PELY
 
-**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the GNU General Public License v3.
+**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the Apache License 2.0.
 The source code is not published — it is held in a private repository; installers are on the Releases page.
 **Gold on black, on every platform.**
 
@@ -52,7 +52,7 @@ The complete design language — tokens, layout recipes, components, platform no
 
 You need the `muse` CLI installed and signed in (`muse login`) on a Muse Code plan or pay-as-you-go billing. 
 
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Tauri](https://img.shields.io/badge/desktop-Tauri%202-FFC131.svg)](https://tauri.app)
 [![Web](https://img.shields.io/badge/web-shared%20React%20UI-61DAFB.svg)](#architecture)
 [![Muse Code](https://img.shields.io/badge/powered_by-Muse%20Code%20CLI%20(MSP)-0668E1.svg)](https://developer.meta.com/ai/products/muse-code)
@@ -289,9 +289,9 @@ MuseCodeIcon is developed in a private repository, so pull requests cannot be ac
 
 ## License
 
-[GNU General Public License v3](LICENSE) © 2026 Don PELY.
+[Apache License 2.0](LICENSE) © 2026 Don PELY.
 
-**Attribution is required.** MuseCodeIcon was created by Don PELY. Anyone who redistributes the program or a modified version must keep the copyright notice and the license text intact, attribute the original work to Don PELY, mark modified files as changed, and distribute derivatives only under GPL-3.0 together with their complete corresponding source. See [NOTICE](NOTICE) for the full attribution terms. The name "MuseCodeIcon" must not be used to imply endorsement of derivative works.
+**Attribution is required.** MuseCodeIcon was created by Don PELY. Anyone who copies, redistributes or modifies the program must keep the copyright notice, the NOTICE file and the license text intact, attribute the original work to Don PELY, and mark modified files as changed. See [NOTICE](NOTICE) for the full attribution terms. The name "MuseCodeIcon" must not be used to imply endorsement of derivative works.
 
 
 
