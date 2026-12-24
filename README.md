@@ -4,7 +4,7 @@
 
 # MuseCodeIcon by Don PELY
 
-**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the Apache License 2.0.
+**MuseCodeIcon by Don PELY** — free desktop app for Meta's Muse Code CLI (Windows, macOS and Linux), under the PolyForm Noncommercial License 1.0.0: free to copy with attribution, no sale without permission.
 The source code is not published — it is held in a private repository; installers are on the Releases page.
 **Gold on black, on every platform.**
 
@@ -52,7 +52,7 @@ The complete design language — tokens, layout recipes, components, platform no
 
 You need the `muse` CLI installed and signed in (`muse login`) on a Muse Code plan or pay-as-you-go billing. 
 
-[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![License: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-blue)](LICENSE)
 [![Tauri](https://img.shields.io/badge/desktop-Tauri%202-FFC131.svg)](https://tauri.app)
 [![Web](https://img.shields.io/badge/web-shared%20React%20UI-61DAFB.svg)](#architecture)
 [![Muse Code](https://img.shields.io/badge/powered_by-Muse%20Code%20CLI%20(MSP)-0668E1.svg)](https://developer.meta.com/ai/products/muse-code)
@@ -289,9 +289,9 @@ MuseCodeIcon is developed in a private repository, so pull requests cannot be ac
 
 ## License
 
-[Apache License 2.0](LICENSE) © 2026 Don PELY.
+[PolyForm Noncommercial License 1.0.0](LICENSE) © 2026 Don PELY.
 
-**Attribution is required.** MuseCodeIcon was created by Don PELY. Anyone who copies, redistributes or modifies the program must keep the copyright notice, the NOTICE file and the license text intact, attribute the original work to Don PELY, and mark modified files as changed. See [NOTICE](NOTICE) for the full attribution terms. The name "MuseCodeIcon" must not be used to imply endorsement of derivative works.
+**Attribution is required, sale is not allowed.** MuseCodeIcon was created by Don PELY. Anyone who copies, redistributes or modifies the program must keep the copyright notice, the NOTICE file and the license text intact, attribute the original work to Don PELY, and mark modified files as changed. Use is for noncommercial purposes only: to sell the program or use it commercially, contact Don PELY for a separate license. See [NOTICE](NOTICE) for the full terms. The name "MuseCodeIcon" must not be used to imply endorsement of derivative works.
 
 
 
