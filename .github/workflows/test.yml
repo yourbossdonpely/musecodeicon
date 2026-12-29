@@ -188,7 +188,9 @@ jobs:
           path: muse-cli-gui-desktop/apps/desktop/e2e/screenshots
           if-no-files-found: ignore
       - name: Upload the driver log
-        if: failure()
+        # Always, not just on failure: a green run's log shows what a healthy
+        # handshake looks like, which is the baseline the next red run needs.
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: gui-smoke-driver-log
