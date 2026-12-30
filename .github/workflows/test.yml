@@ -175,6 +175,12 @@ jobs:
           if ($p.HasExited) { throw "debug binary exits immediately (code $($p.ExitCode))" }
           "binary alive after 15s."
           Stop-Process -Id $p.Id -Force
+      - name: Bisect the driver chain (issue #33)
+        # Drives msedgedriver directly, bypassing tauri-driver: SESSION_OK here
+        # with a red suite below means the hang is the proxy path, while a hang
+        # here too means msedgedriver/app-spawn. Always exits 0; diagnosis only.
+        working-directory: muse-cli-gui-desktop/apps/desktop/e2e
+        run: node bisect-driver.mjs
       - name: Drive the debug window
         working-directory: muse-cli-gui-desktop/apps/desktop/e2e
         env:
@@ -195,6 +201,13 @@ jobs:
         with:
           name: gui-smoke-driver-log
           path: muse-cli-gui-desktop/apps/desktop/e2e/driver.log
+          if-no-files-found: ignore
+      - name: Upload the bisect log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-bisect-log
+          path: muse-cli-gui-desktop/apps/desktop/e2e/bisect-driver.log
           if-no-files-found: ignore
 
 
