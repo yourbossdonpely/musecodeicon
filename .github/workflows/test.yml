@@ -163,6 +163,21 @@ jobs:
         run: node fetch-driver.mjs
       - name: Build the debug binary
         run: npm --prefix apps/desktop run tauri -- build --debug --no-bundle
+      - name: Guarantee the debug resources (issue #33)
+        # The boot markers proved the CI binary starts without its server:
+        # tauri-build's resource copy never lands in target/debug on the
+        # runner (warm-cache build-script skip is the prime suspect). List
+        # both sides for the record, then force the layout the app reads.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $src = "apps/desktop/src-tauri/resources"
+          $dst = "apps/desktop/src-tauri/target/debug/resources"
+          Get-ChildItem $src -Recurse | ForEach-Object { "bundled: $($_.FullName) [$($_.Length)]" }
+          New-Item -ItemType Directory $dst -Force | Out-Null
+          Copy-Item "$src/*" $dst -Recurse -Force
+          Get-ChildItem $dst -Recurse | ForEach-Object { "debug-target: $($_.FullName) [$($_.Length)]" }
+          if (-not (Test-Path "$dst/server.cjs")) { throw "server.cjs still missing after forced copy" }
       - name: Prove the binary survives launch
         shell: pwsh
         run: |
