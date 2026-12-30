@@ -209,5 +209,20 @@ jobs:
           name: gui-smoke-bisect-log
           path: muse-cli-gui-desktop/apps/desktop/e2e/bisect-driver.log
           if-no-files-found: ignore
+      - name: Collect the boot markers
+        # The app's own launch trace (LAUNCH/WINDOW_BUILT/SERVER_* per pid):
+        # shows whether the runner hangs before the window exists or after.
+        if: always()
+        shell: pwsh
+        run: |
+          $src = Join-Path $env:TEMP "musecodeicon-webview-boot.log"
+          if (Test-Path $src) { Copy-Item $src "$env:GITHUB_WORKSPACE/muse-cli-gui-desktop/apps/desktop/e2e/boot-markers.log" -Force }
+      - name: Upload the boot markers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-smoke-boot-markers
+          path: muse-cli-gui-desktop/apps/desktop/e2e/boot-markers.log
+          if-no-files-found: ignore
 
 
