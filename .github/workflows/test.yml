@@ -322,7 +322,8 @@ jobs:
           pid=$!
           wid=""
           for i in $(seq 1 30); do
-            wid=$(xdotool search --onlyvisible --class musecodeicon 2>/dev/null | head -1)
+            # No match yet exits 1; without `|| true` the runner's `set -e` kills the step here.
+            wid=$(xdotool search --onlyvisible --class musecodeicon 2>/dev/null | head -1) || true
             [ -n "$wid" ] && break
             kill -0 $pid 2>/dev/null || break
             sleep 2
