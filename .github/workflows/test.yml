@@ -321,10 +321,11 @@ jobs:
           # client (XKillClient) instead of delivering WM_DELETE, so no close
           # event ever fires (issue #49 diagnosis). Openbox routes the close
           # through the real path.
-          openbox &
+          openbox > openbox.log 2>&1 &
           ob=$!
           trap "kill $ob 2>/dev/null; kill $xvfb 2>/dev/null" EXIT
           sleep 3
+          pgrep -a openbox || { echo "openbox failed to start:"; cat openbox.log; exit 1; }
           strace -f -e trace=process,signal -o close-test-strace.log "./$exe" > close-test-app.log 2>&1 &
           pid=$!
           wid=""
@@ -342,7 +343,10 @@ jobs:
           echo "close-target protocols:"; xprop -id "$wid" WM_PROTOCOLS WM_TRANSIENT_FOR WM_CLIENT_LEADER 2>&1 | head -6
           echo "window $wid: $(xwininfo -id "$wid" 2>/dev/null | awk '/Width:/{w=$2} /Height:/{h=$2} /Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} END{print w"x"h"@"x","y}')"
           echo "state before close:"; cat "$cfg/window-state.json"; echo
-          xdotool windowclose "$wid"
+          echo "waiting 45s with no close (spontaneous-death probe)..."
+          sleep 45
+          kill -0 $pid 2>/dev/null && echo "probe: app alive at +45s" || { echo "probe: APP DIED WITH NO CLOSE (code $?)"; tail -5 close-test-app.log; exit 1; }
+          if wmctrl -i -r "$wid" -c 2>wmctrl.err; then echo "closed via wmctrl (EWMH)"; else echo "wmctrl failed: $(cat wmctrl.err)"; xdotool windowclose "$wid"; echo "closed via xdotool fallback"; fi
           code=0
           wait $pid || code=$?
           echo "exit code: $code"
