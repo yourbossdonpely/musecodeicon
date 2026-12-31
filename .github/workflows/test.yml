@@ -292,7 +292,7 @@ jobs:
       - name: Install Tauri's Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config xdotool x11-utils xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config xdotool x11-utils xvfb strace
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -316,12 +316,12 @@ jobs:
           Xvfb :99 -screen 0 1280x800x24 &
           xvfb=$!
           trap "kill $xvfb 2>/dev/null" EXIT
-          export DISPLAY=:99 GDK_BACKEND=x11
+          export DISPLAY=:99 GDK_BACKEND=x11 RUST_BACKTRACE=1
           sleep 2
-          "./$exe" > close-test-app.log 2>&1 &
+          strace -f -e trace=process,signal -o close-test-strace.log "./$exe" > close-test-app.log 2>&1 &
           pid=$!
           wid=""
-          for i in $(seq 1 30); do
+          for i in $(seq 1 45); do
             # No match yet exits 1; without `|| true` the runner's `set -e` kills the step here.
             wid=$(xdotool search --onlyvisible --class musecodeicon 2>/dev/null | head -1) || true
             [ -n "$wid" ] && break
@@ -329,11 +329,17 @@ jobs:
             sleep 2
           done
           [ -n "$wid" ] || { echo "no window appeared"; tail -20 close-test-app.log; exit 1; }
+          echo "all app windows: $(xdotool search --class musecodeicon 2>/dev/null | tr '\n' ' ')"
           echo "window $wid: $(xwininfo -id "$wid" 2>/dev/null | awk '/Width:/{w=$2} /Height:/{h=$2} /Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} END{print w"x"h"@"x","y}')"
+          echo "state before close:"; cat "$cfg/window-state.json"; echo
           xdotool windowclose "$wid"
           code=0
           wait $pid || code=$?
           echo "exit code: $code"
+          apppid=$(grep -m1 -oE '^[0-9]+ execve\("\./apps' close-test-strace.log | awk '{print $1}')
+          echo "app pid: ${apppid:-unknown}"
+          [ -n "$apppid" ] && grep -E "^$apppid " close-test-strace.log | tail -12
+          echo "state after close:"; cat "$cfg/window-state.json"; echo
           [ "$code" -eq 0 ] || { echo "quit trapped (code $code)"; tail -20 close-test-app.log; exit 1; }
           echo "state file:"; cat "$cfg/window-state.json"; echo
           python3 - "$cfg/window-state.json" <<'EOF'
