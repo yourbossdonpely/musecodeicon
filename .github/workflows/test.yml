@@ -351,9 +351,10 @@ jobs:
           code=0
           wait $pid || code=$?
           echo "exit code: $code"
-          apppid=$(grep -m1 -oE '^[0-9]+ execve\("\./apps' close-test-strace.log | awk '{print $1}')
+          # Diagnostic only: a missing execve line must not fail the step under set -e.
+          apppid=$(grep -m1 -oE '^[0-9]+ execve\("\./apps' close-test-strace.log 2>/dev/null | awk '{print $1}') || true
           echo "app pid: ${apppid:-unknown}"
-          [ -n "$apppid" ] && grep -E "^$apppid " close-test-strace.log | tail -12
+          [ -n "${apppid:-}" ] && grep -E "^$apppid " close-test-strace.log | tail -12 || true
           echo "state after close:"; cat "$cfg/window-state.json"; echo
           [ "$code" -eq 0 ] || { echo "quit trapped (code $code)"; tail -20 close-test-app.log; exit 1; }
           echo "state file:"; cat "$cfg/window-state.json"; echo
