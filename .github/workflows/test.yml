@@ -258,4 +258,96 @@ jobs:
           path: muse-cli-gui-desktop/apps/desktop/e2e/boot-markers.log
           if-no-files-found: ignore
 
+  # Issue #49: the Linux close path traps (WebKit teardown queries a dead X
+  # drawable, GDK aborts with SIGTRAP) and tao's position cache can save a
+  # stale (0,0). Builds the debug binary on Linux and closes it headful under
+  # Xvfb: exit code 0 proves clean teardown, and the state file proves the
+  # seeded position survived a close with no intervening move.
+  linux-close:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: muse-cli-gui-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve the private source commit
+        id: source-submodule
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: echo "sha=$(git -C "$GITHUB_WORKSPACE" ls-tree HEAD muse-cli-gui-desktop | awk '{print $3}')" >> "$GITHUB_OUTPUT"
+      - name: Check out the private source (submodule)
+        uses: actions/checkout@v4
+        with:
+          repository: yourbossdonpely/musecodeicon-source
+          path: muse-cli-gui-desktop
+          ref: ${{ steps.source-submodule.outputs.sha }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: muse-cli-gui-desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: muse-cli-gui-desktop/package-lock.json
+      - name: Install Tauri's Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev pkg-config xdotool x11-utils xvfb
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: muse-cli-gui-desktop/apps/desktop/src-tauri
+      - name: Install
+        run: npm ci
+      - name: Build the workspaces the bundle needs
+        run: |
+          npm run build --workspace @musecodeicon/daemon --workspace @musecodeicon/ui --workspace @musecodeicon/server
+      - name: Build the debug binary
+        run: npm --prefix apps/desktop run tauri -- build --debug --no-bundle
+      - name: Close the app headful and check the exit
+        shell: bash
+        run: |
+          set -u
+          exe="apps/desktop/src-tauri/target/debug/musecodeicon"
+          [ -x "$exe" ] || { echo "debug binary missing"; exit 1; }
+          cfg="$HOME/.config/com.musecodeicon.desktop"
+          mkdir -p "$cfg"
+          printf '{"width":1000.0,"height":700.0,"x":120.0,"y":90.0,"monitor":null,"monitor_origin":null,"maximized":false,"fullscreen":false}' > "$cfg/window-state.json"
+          Xvfb :99 -screen 0 1280x800x24 &
+          xvfb=$!
+          trap "kill $xvfb 2>/dev/null" EXIT
+          export DISPLAY=:99 GDK_BACKEND=x11
+          sleep 2
+          "./$exe" > close-test-app.log 2>&1 &
+          pid=$!
+          wid=""
+          for i in $(seq 1 30); do
+            wid=$(xdotool search --onlyvisible --class musecodeicon 2>/dev/null | head -1)
+            [ -n "$wid" ] && break
+            kill -0 $pid 2>/dev/null || break
+            sleep 2
+          done
+          [ -n "$wid" ] || { echo "no window appeared"; tail -20 close-test-app.log; exit 1; }
+          echo "window $wid: $(xwininfo -id "$wid" 2>/dev/null | awk '/Width:/{w=$2} /Height:/{h=$2} /Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} END{print w"x"h"@"x","y}')"
+          xdotool windowclose "$wid"
+          code=0
+          wait $pid || code=$?
+          echo "exit code: $code"
+          [ "$code" -eq 0 ] || { echo "quit trapped (code $code)"; tail -20 close-test-app.log; exit 1; }
+          echo "state file:"; cat "$cfg/window-state.json"; echo
+          python3 - "$cfg/window-state.json" <<'EOF'
+          import json, sys
+          state = json.load(open(sys.argv[1]))
+          assert (state["width"], state["height"]) == (1000.0, 700.0), f"size lost: {state}"
+          assert (state["x"], state["y"]) != (0.0, 0.0), f"position clobbered to zero: {state}"
+          print("position survived:", state["x"], state["y"])
+          EOF
+      - name: Upload the close-test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-close-log
+          path: muse-cli-gui-desktop/close-test-app.log
+          if-no-files-found: ignore
+
 
