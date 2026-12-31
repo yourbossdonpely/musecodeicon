@@ -111,14 +111,6 @@ jobs:
     continue-on-error: true
     # Cold-cache debug builds take most of this; warm runs finish in ~5.
     timeout-minutes: 30
-    env:
-      # No Muse CLI on the runner, and the app gates the sidebar on finding
-      # one (issue #33): point detection at a stub install folder created
-      # below. Detection only checks the folder layout; the specs navigate
-      # and never need a live host, and the placeholder binary fails fast
-      # if anything spawns it — verified 3/3 locally with real Muse
-      # shadowed by the same stub.
-      MUSE_INSTALL_DIR: ${{ runner.temp }}\stub-muse
     defaults:
       run:
         working-directory: muse-cli-gui-desktop
@@ -161,16 +153,22 @@ jobs:
       - name: Install
         run: npm ci
       - name: Stub the Muse CLI (issue #33)
-        # Detection wants an install folder: `.muse-version` matching
-        # `1.2.3-R4` plus that version's binary. The binary is a placeholder;
-        # see the job env above for why that is enough.
+        # No Muse CLI on the runner, and the app gates the sidebar on finding
+        # one: point detection at a stub install folder. Detection only checks
+        # the folder layout (`.muse-version` matching `1.2.3-R4` plus that
+        # version's binary); the specs navigate and never need a live host,
+        # and the placeholder binary fails fast if anything spawns it —
+        # verified 3/3 locally with real Muse shadowed by the same stub.
+        # Exported through GITHUB_ENV (not a job-level env: the runner
+        # context is unavailable there).
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $dir = "$env:MUSE_INSTALL_DIR"
+          $dir = Join-Path "$env:RUNNER_TEMP" "stub-muse"
           New-Item -ItemType Directory $dir -Force | Out-Null
           Set-Content (Join-Path $dir ".muse-version") "1.0.0-R1"
           New-Item -ItemType File (Join-Path $dir "muse-bin-1.0.0-R1.exe") -Force | Out-Null
+          Add-Content -Path "$env:GITHUB_ENV" -Value "MUSE_INSTALL_DIR=$dir"
           Get-ChildItem $dir | ForEach-Object { "stub: $($_.Name) [$($_.Length)]" }
       - name: Build the workspaces the bundle needs
         run: |
