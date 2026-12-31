@@ -317,6 +317,7 @@ jobs:
           xvfb=$!
           trap "kill $xvfb 2>/dev/null" EXIT
           export DISPLAY=:99 GDK_BACKEND=x11 RUST_BACKTRACE=1
+          sleep 2
           # A real window manager: without one, xdotool windowclose kills the
           # client (XKillClient) instead of delivering WM_DELETE, so no close
           # event ever fires (issue #49 diagnosis). Openbox routes the close
