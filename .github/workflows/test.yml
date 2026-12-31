@@ -338,7 +338,8 @@ jobs:
           [ -n "$wid" ] || { echo "no window appeared"; tail -20 close-test-app.log; exit 1; }
           echo "all app windows: $(xdotool search --class musecodeicon 2>/dev/null | tr '\n' ' ')"
           for w in $(xdotool search --class musecodeicon 2>/dev/null); do echo "window $w name: $(xdotool getwindowname "$w" 2>/dev/null)"; done
-          echo "window tree:"; xwininfo -root -tree 2>/dev/null | grep -E 'musecodeicon|MuseCodeIcon' | head -8
+          echo "full window tree:"; xwininfo -root -tree 2>/dev/null | head -40
+          echo "close-target protocols:"; xprop -id "$wid" WM_PROTOCOLS WM_TRANSIENT_FOR WM_CLIENT_LEADER 2>&1 | head -6
           echo "window $wid: $(xwininfo -id "$wid" 2>/dev/null | awk '/Width:/{w=$2} /Height:/{h=$2} /Absolute upper-left X:/{x=$4} /Absolute upper-left Y:/{y=$4} END{print w"x"h"@"x","y}')"
           echo "state before close:"; cat "$cfg/window-state.json"; echo
           xdotool windowclose "$wid"
