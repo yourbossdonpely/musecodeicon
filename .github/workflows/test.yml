@@ -351,6 +351,9 @@ jobs:
           code=0
           wait $pid || code=$?
           echo "exit code: $code"
+          ls -la close-test-strace.log 2>/dev/null || echo "STRACE-LOG-MISSING"
+          echo "---strace-head---"; head -c 400 close-test-strace.log 2>/dev/null || true; echo
+          echo "---strace-tail---"; tail -c 400 close-test-strace.log 2>/dev/null || true; echo
           # Diagnostic only: a missing execve line must not fail the step under set -e.
           apppid=$(grep -m1 -oE '^[0-9]+ execve\("\./apps' close-test-strace.log 2>/dev/null | awk '{print $1}') || true
           echo "app pid: ${apppid:-unknown}"
