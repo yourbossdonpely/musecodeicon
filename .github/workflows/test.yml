@@ -351,11 +351,9 @@ jobs:
           code=0
           wait $pid || code=$?
           echo "exit code: $code"
-          ls -la close-test-strace.log 2>/dev/null || echo "STRACE-LOG-MISSING"
-          echo "---strace-head---"; head -c 400 close-test-strace.log 2>/dev/null || true; echo
-          echo "---strace-tail---"; tail -c 400 close-test-strace.log 2>/dev/null || true; echo
-          # Diagnostic only: a missing execve line must not fail the step under set -e.
-          apppid=$(grep -m1 -oE '^[0-9]+ execve\("\./apps' close-test-strace.log 2>/dev/null | awk '{print $1}') || true
+          # strace pads short pids with spaces, so the gap after the pid varies by pid
+          # width; allow any run of spaces. A miss still must not fail the step.
+          apppid=$(grep -m1 -oE '^[0-9]+ +execve\("\./apps' close-test-strace.log 2>/dev/null | awk '{print $1}') || true
           echo "app pid: ${apppid:-unknown}"
           [ -n "${apppid:-}" ] && grep -E "^$apppid " close-test-strace.log | tail -12 || true
           echo "state after close:"; cat "$cfg/window-state.json"; echo
